@@ -13,6 +13,7 @@ const RE_AMAZON = /^https:\/\/www\.amazon\.[a-z.]+\/photos(\/|$|\?)/;
 
 // ---------- arranque ----------
 document.addEventListener('DOMContentLoaded', async () => {
+  $('versionApp').textContent = 'v' + chrome.runtime.getManifest().version;
   rellenarAnios();
   await cargarPreferencias();
   engancharEventos();
@@ -161,6 +162,13 @@ async function conectar() {
   $('estadoConexion').className = 'pastilla ok';
   $('sinConexion').classList.add('oculto');
   $('panel').classList.remove('oculto');
+
+  const versionExt = chrome.runtime.getManifest().version;
+  if (resp.version && resp.version !== versionExt) {
+    $('estadoConexion').textContent = 'recarga la pestaña';
+    $('estadoConexion').className = 'pastilla mal';
+    anadirLineaLocal(`⚠ La pestaña ejecuta la versión ${resp.version} de la extensión y la instalada es ${versionExt}: pulsa F5 en la pestaña de Photos.`);
+  }
 
   // Si el estado guardado dice que hay tarea pero esta pestaña ya no la tiene
   // (se recargó a mitad), lo saneamos para no dejar los botones bloqueados.

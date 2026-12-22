@@ -613,7 +613,7 @@
   chrome.runtime.onMessage.addListener((msg, _emisor, responder) => {
     if (!msg || typeof msg !== 'object') return;
     if (msg.tipo === 'ping') {
-      tabId().then((id) => responder({ ok: true, sitio: 'amazon', ocupada: !!tareaActiva, tabId: id }));
+      tabId().then((id) => responder({ ok: true, sitio: 'amazon', version: chrome.runtime.getManifest().version, ocupada: !!tareaActiva, tabId: id }));
       return true;
     }
     if (msg.tipo === 'descarga_iniciada' || msg.tipo === 'descarga_terminada') {

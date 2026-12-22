@@ -30,6 +30,8 @@ body {
 header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
 h1 { font-size: 16px; margin: 0; }
 .pastilla { font-size: 11px; padding: 2px 8px; border-radius: 10px; background: var(--barra-vacia); }
+.derecha { display: inline-flex; align-items: center; gap: 6px; }
+.version { font-size: 10px; color: var(--tenue); }
 .pastilla.ok { background: #1e8e3e; color: white; }
 .pastilla.mal { background: var(--peligro); color: white; }
 .oculto { display: none !important; }
