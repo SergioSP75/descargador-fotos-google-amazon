@@ -466,6 +466,8 @@
           intentos++;
         }
         if (!items.length) {
+          await log('No encuentro casillas en esta vista; hago diagnóstico automático de la página.');
+          await diagnostico();
           if (enBusqueda) {
             await log('La búsqueda no devuelve elementos. Si crees que debería haber fotos, desactiva «Usar la búsqueda de Google Photos» en Ajustes y reintenta.');
             break;
@@ -670,6 +672,13 @@
     });
     await log(`Imágenes >=40px: ${imagenes.length}${imagenes[0] ? ' · alt="' + recortar(imagenes[0].getAttribute('alt'), 60) + '"' : ''}`);
     if (imagenes[0]) {
+      const cadena = [];
+      let cursor = imagenes[0];
+      for (let i = 0; i < 7 && cursor; i++) {
+        cadena.push(cursor.tagName.toLowerCase() + (cursor.className && typeof cursor.className === 'string' ? '.' + recortar(cursor.className.split(/\s+/).slice(0, 2).join('.'), 40) : ''));
+        cursor = cursor.parentElement;
+      }
+      await log(`Ancestros de la 1ª imagen: ${cadena.join(' < ')}`);
       let raiz = imagenes[0];
       for (let i = 0; i < 4 && raiz.parentElement; i++) raiz = raiz.parentElement;
       await log(`Muestra HTML alrededor de la 1ª imagen: ${recortar(raiz.outerHTML, 450)}`);

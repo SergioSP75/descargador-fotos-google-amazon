@@ -401,6 +401,8 @@
           intentos++;
         }
         if (!items.length) {
+          await log('La rejilla está vacía; hago diagnóstico automático de la página.');
+          await diagnostico();
           throw new Error('la rejilla está vacía: espera a que carguen las fotos y vuelve a intentarlo');
         }
       }
@@ -544,6 +546,13 @@
     });
     if (imagenes.length) {
       let raiz = imagenes[0];
+      const cadena = [];
+      let cursor = imagenes[0];
+      for (let i = 0; i < 7 && cursor; i++) {
+        cadena.push(cursor.tagName.toLowerCase() + (cursor.className ? '.' + recortar(String(cursor.className).split(/\s+/).slice(0, 2).join('.'), 40) : ''));
+        cursor = cursor.parentElement;
+      }
+      await log(`Ancestros de la 1ª imagen: ${cadena.join(' < ')}`);
       for (let i = 0; i < 5 && raiz.parentElement; i++) raiz = raiz.parentElement;
       await log(`Muestra HTML de miniatura (recortado): ${recortar(raiz.outerHTML, 500)}`);
     } else {

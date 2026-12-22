@@ -266,6 +266,7 @@
   }
 
   function buscarScroller() {
+    const altoVentana = window.innerHeight || 800;
     let mejor = document.scrollingElement || document.documentElement;
     let mejorAlto = mejor ? mejor.scrollHeight - mejor.clientHeight : 0;
     const candidatos = document.querySelectorAll('div, main, [role="main"], section');
@@ -273,8 +274,11 @@
       let st;
       try { st = getComputedStyle(el); } catch (_) { continue; }
       if (!/(auto|scroll|overlay)/.test(st.overflowY)) continue;
+      // Una caja desplazable de verdad cabe en la ventana; si "ocupa" miles de
+      // píxeles es un contenedor estirado y no el que se desplaza.
+      if (el.clientHeight < 200 || el.clientHeight > altoVentana * 1.6) continue;
       const alto = el.scrollHeight - el.clientHeight;
-      if (el.clientHeight > 200 && alto > mejorAlto) {
+      if (alto > mejorAlto) {
         mejor = el;
         mejorAlto = alto;
       }
