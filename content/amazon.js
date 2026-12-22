@@ -38,8 +38,13 @@
   function pasosDeFiltro(filtro) {
     const pasos = [];
     if (filtro.modoFecha === 'anios') {
+      // La web de Amazon usa la ruta nativa /photos/search/all/<año> al filtrar por año
       for (let anio = Number(filtro.anioDesde); anio <= Number(filtro.anioHasta); anio++) {
-        pasos.push({ etiqueta: String(anio), params: { timeYear: anio, lcf: 'time' } });
+        pasos.push({
+          etiqueta: String(anio),
+          ruta: `/photos/search/all/${anio}`,
+          params: { timeYear: anio, lcf: 'time' },
+        });
       }
       return pasos;
     }
@@ -71,7 +76,9 @@
     return pasos;
   }
 
-  function urlDeFiltro(params) {
+  function urlDeFiltro(paso) {
+    if (paso && paso.ruta) return location.origin + paso.ruta;
+    const params = (paso && paso.params) || {};
     const q = Object.entries(params).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
     return `${location.origin}/photos/all?${q}`;
   }
@@ -386,12 +393,12 @@
         const sc0 = buscarScroller();
         altoReferencia = sc0 ? sc0.scrollHeight : 0;
         const miTab = await tabId();
-        await log(`Abriendo el filtro de fechas de Amazon: paso 1/${lista.length} (${lista[0].etiqueta}) · ${JSON.stringify(lista[0].params)}`);
+        await log(`Abriendo el filtro de fechas de Amazon: paso 1/${lista.length} (${lista[0].etiqueta}) · ${JSON.stringify(lista[0].ruta || lista[0].params)}`);
         await chrome.storage.session.set({
           [CLAVE_PENDIENTE]: { accion, filtro, ajustes, pasos: lista, indice: 0, tabId: miTab, creada: Date.now(), altoReferencia },
         });
         await guardarEstado({ enMarcha: true, fase: faseTarea, texto: `abriendo filtro ${lista[0].etiqueta}...` });
-        location.assign(urlDeFiltro(lista[0].params));
+        location.assign(urlDeFiltro(lista[0]));
         await new Promise(() => {});
       }
     }
@@ -400,20 +407,24 @@
     if (enFiltro && pasos && pasos.length) {
       const paso = pasos[indicePaso];
       const paramsEnUrl = new URLSearchParams(location.search);
-      const conserva = !!paso && Object.entries(paso.params).every(([k, v]) => String(paramsEnUrl.get(k)) === String(v));
+      const conserva = !!paso && (paso.ruta
+        ? location.pathname === paso.ruta
+        : Object.entries(paso.params).every(([k, v]) => String(paramsEnUrl.get(k)) === String(v)));
       await log(`Reanudada en vista filtrada de Amazon: paso ${indicePaso + 1}/${pasos.length} (${paso ? paso.etiqueta : '?'}) · ${location.pathname}${location.search}`);
       if (!conserva) {
-        await log('Amazon no mantiene los parámetros del filtro en la URL: no puedo confirmar que la vista esté filtrada; no actúo en este paso.');
+        await log('Amazon no mantiene el filtro en la URL: no puedo confirmar que la vista esté filtrada; no actúo en este paso.');
       } else {
+        // Esperar a que carguen las miniaturas (no vale el logo de la cabecera)
         for (let i = 0; i < 60; i++) {
           comprobarCancelada(ctl);
           await dormir(250);
-          if (document.querySelector('img')) break;
+          if (document.querySelector('a.node-link, .thumbnail-selection-link, [role="checkbox"]')) break;
         }
         const sc1 = buscarScroller();
         const altoAhora = sc1 ? sc1.scrollHeight : 0;
         const proporcion = altoReferencia > 0 ? altoAhora / altoReferencia : 0;
-        const pareceFiltrada = altoReferencia === 0 || proporcion <= 0.7;
+        const esRutaNativa = /^\/photos\/search\//.test(location.pathname);
+        const pareceFiltrada = esRutaNativa || altoReferencia === 0 || proporcion <= 0.7;
         await log(`Vista filtrada: ${Math.round(altoAhora)} px cargados (sin filtro: ${Math.round(altoReferencia)} px, ${Math.round(proporcion * 100)}%) → ${pareceFiltrada ? 'la doy por filtrada' : 'NO parece filtrada'}`);
         if (pareceFiltrada) aceptarTodo = true;
         else await log('Amazon parece haber ignorado el filtro de fechas (la lista ocupa casi lo mismo): no actúo para no salirme del rango. Puedes desmarcar el filtro de Amazon en Ajustes.');
@@ -663,9 +674,9 @@
       await chrome.storage.session.set({
         [CLAVE_PENDIENTE]: { accion, filtro, ajustes, pasos, indice: indicePaso + 1, tabId: miTab, creada: Date.now(), altoReferencia },
       });
-      await log(`Siguiente paso (${indicePaso + 2}/${pasos.length}): abriendo filtro ${siguiente.etiqueta} · ${JSON.stringify(siguiente.params)}`);
+      await log(`Siguiente paso (${indicePaso + 2}/${pasos.length}): abriendo filtro ${siguiente.etiqueta} · ${JSON.stringify(siguiente.ruta || siguiente.params)}`);
       await guardarEstado({ enMarcha: true, fase: faseTarea, texto: `abriendo filtro ${siguiente.etiqueta}...` });
-      location.assign(urlDeFiltro(siguiente.params));
+      location.assign(urlDeFiltro(siguiente));
       await new Promise(() => {});
     }
 
@@ -771,6 +782,33 @@
         } catch (e) {
           await log(`Replay (${nombre}): error ${e && e.message}`);
         }
+      }
+    }
+
+    // Captura del mundo de la página (content/amazon-mundo.js)
+    let capturada = null;
+    try {
+      const bruto = document.documentElement.getAttribute('data-gp-req');
+      if (bruto) capturada = JSON.parse(bruto);
+      const urlsCap = document.documentElement.getAttribute('data-gp-urls');
+      if (urlsCap) {
+        const lista = JSON.parse(urlsCap);
+        await log(`URLs capturadas del mundo de la página (${lista.length}): ${lista.slice(-8).join(' || ')}`);
+      } else {
+        await log('Sin capturas del mundo de la página (data-gp-urls vacío). ¿Recargaste la pestaña con la v0.4.4?');
+      }
+    } catch (e) {
+      await log('Error leyendo la captura: ' + (e && e.message));
+    }
+    if (capturada && capturada.url) {
+      const nombresCab = Object.keys(capturada.cabeceras || {});
+      await log(`Petición de búsqueda capturada: ${recortar(capturada.url, 320)} · cabeceras: ${nombresCab.join(', ') || 'ninguna'}`);
+      try {
+        const r2 = await fetch(capturada.url, { credentials: 'include', headers: capturada.cabeceras || {} });
+        const texto2 = (await r2.text()).replace(/\s+/g, ' ');
+        await log(`Replay con cabeceras capturadas: HTTP ${r2.status} · ${texto2.slice(0, 900)}`);
+      } catch (e) {
+        await log('Replay con cabeceras capturadas: error ' + (e && e.message));
       }
     }
 

@@ -103,6 +103,7 @@ test('pasos del filtro de fechas de Amazon y URL resultante', () => {
   const unAnio = pasosDeFiltro({ modoFecha: 'anios', anioDesde: 2025, anioHasta: 2025 });
   assert.equal(unAnio.length, 1);
   assert.equal(unAnio[0].etiqueta, '2025');
+  assert.equal(unAnio[0].ruta, '/photos/search/all/2025');
   assert.deepEqual(unAnio[0].params, { timeYear: 2025, lcf: 'time' });
 
   const tresAnios = pasosDeFiltro({ modoFecha: 'anios', anioDesde: 2024, anioHasta: 2026 });
@@ -118,7 +119,8 @@ test('pasos del filtro de fechas de Amazon y URL resultante', () => {
   assert.deepEqual(dias.map((p) => p.params.timeDay), [10, 11, 12]);
   assert.equal(dias[0].etiqueta, '2025-03-10');
 
-  assert.equal(urlDeFiltro({ timeYear: 2025, lcf: 'time' }), 'https://www.amazon.es/photos/all?timeYear=2025&lcf=time');
+  assert.equal(urlDeFiltro({ params: { timeYear: 2025, lcf: 'time' } }), 'https://www.amazon.es/photos/all?timeYear=2025&lcf=time');
+  assert.equal(urlDeFiltro({ ruta: '/photos/search/all/2025' }), 'https://www.amazon.es/photos/search/all/2025');
 });
 
 test('patrones de botones descargar y eliminar', () => {

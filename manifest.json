@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Descargador Google Photos y Amazon Photos",
-  "version": "0.4.3",
+  "version": "0.4.4",
   "description": "Descarga y manda a la papelera fotos y vídeos de Google Photos o Amazon Photos filtrando por año o rango de fechas.",
   "permissions": ["downloads", "storage", "tabs"],
   "host_permissions": [
@@ -37,6 +37,21 @@
       "matches": ["https://photos.google.com/*"],
       "js": ["content/comun.js", "content/fotos.js"],
       "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://www.amazon.com/photos/*",
+        "https://www.amazon.es/photos/*",
+        "https://www.amazon.co.uk/photos/*",
+        "https://www.amazon.de/photos/*",
+        "https://www.amazon.fr/photos/*",
+        "https://www.amazon.it/photos/*",
+        "https://www.amazon.ca/photos/*",
+        "https://www.amazon.com.mx/photos/*"
+      ],
+      "js": ["content/amazon-mundo.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
     },
     {
       "matches": [

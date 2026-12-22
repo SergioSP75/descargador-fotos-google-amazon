@@ -42,6 +42,7 @@ test('todos los ficheros que cita el manifest existen', () => {
 test('comun.js se inyecta antes que cada adaptador y hay uno de Google y otro de Amazon', () => {
   const adaptadores = [];
   for (const cs of manifest.content_scripts) {
+    if (cs.world === 'MAIN') continue; // script del mundo de la página (captura de red)
     assert.equal(cs.js[0], 'content/comun.js', 'comun.js debe ir primero');
     const adaptador = cs.js[cs.js.length - 1];
     adaptadores.push(adaptador);
