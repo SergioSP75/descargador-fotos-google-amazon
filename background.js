@@ -65,6 +65,23 @@ chrome.runtime.onMessage.addListener((msg, emisor, responder) => {
     responder({ ok: true, tabId: emisor && emisor.tab ? emisor.tab.id : null });
     return true;
   }
+  if (msg.tipo === 'descargar_url') {
+    const { url, nombre } = msg;
+    if (!url) {
+      responder({ ok: false, error: 'sin url' });
+      return true;
+    }
+    const opciones = { url, conflictAction: 'uniquify', saveAs: false };
+    if (nombre) opciones.filename = String(nombre).replace(/[\\/:*?"<>|]+/g, '_').slice(0, 180);
+    chrome.downloads.download(opciones, (id) => {
+      if (chrome.runtime.lastError || !id) {
+        responder({ ok: false, error: (chrome.runtime.lastError && chrome.runtime.lastError.message) || 'no se pudo descargar' });
+      } else {
+        responder({ ok: true, id });
+      }
+    });
+    return true;
+  }
 });
 
 chrome.downloads.onCreated.addListener((item) => {

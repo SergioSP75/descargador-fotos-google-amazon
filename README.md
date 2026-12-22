@@ -30,8 +30,13 @@ fechas**.
   solo año), reanudando la tarea tras la recarga. Antes de fiarse del filtro de la búsqueda,
   comprueba que los primeros elementos con fecha caen dentro del rango; si no, aplica el filtro
   normal recorriendo la cronología.
-- **Amazon Photos**: abre la vista filtrada por fecha de Amazon
-  (`/photos/all?timeYear=AAAA&lcf=time`; para rangos exactos añade `timeMonth`/`timeDay`, y va
+- **Amazon Photos**: usa primero el **modo datos** (la misma API que la web): lista la biblioteca con
+  `/drive/v1/search` filtrando por fecha (`timeYear`, `timeMonth`, `timeDay`), obtiene id, nombre y
+  fecha de cada elemento, y descarga cada original por nombre con el enlace firmado
+  (`download-photos.amazon.es/v2/download/signed/<id>`) mediante `chrome.downloads`. No necesita
+  recorrer la rejilla. Si la API no responde (sesión no reconocida, cambios), cae al modo interfaz:
+  abre la vista filtrada por fecha de Amazon
+  (`/photos/search/all/AAAA`; para rangos exactos añade `timeMonth`/`timeDay`, y va
   año a año o mes/día a mes/día con reanudación tras la recarga). Antes de actuar comprueba que
   Amazon ha mantenido los parámetros en la URL y que la lista cargada es bastante más pequeña
   que sin filtro (si no, omite el paso y lo avisa en el registro). Después recorre la vista y

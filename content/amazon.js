@@ -370,6 +370,195 @@
     await pausa(ctl, ajustes.pausaMs);
   }
 
+  // ==================== modo datos (API de Amazon Photos) ====================
+  // Usa la misma API que la propia web (/drive/v1/search y la descarga firmada)
+  // con la cookie de sesión de la pestaña: lista por fecha sin ver la rejilla y
+  // descarga cada original por id con su nombre real.
+  const APPID_AMAZON = 'YW16bjEuYXBwbGljYXRpb24uMjllMmU2YjgxZDE3NDhjYWIxZjM4MDQwZGZmMjJkYmY';
+
+  function sesionAmazon() {
+    const c = document.cookie.split(';').map((x) => x.trim()).find((x) => x.startsWith('session-id='));
+    return c ? decodeURIComponent(c.split('=').slice(1).join('=')) : '';
+  }
+
+  function cabecerasApiAmazon() {
+    const ses = sesionAmazon();
+    if (!ses) throw new Error('no veo la cookie session-id de Amazon');
+    return {
+      'x-amzn-SessionId': ses,
+      'x-amz-clouddrive-appid': APPID_AMAZON,
+      'X-Requested-With': 'XMLHttpRequest',
+      Accept: 'application/json, text/javascript, */*; q=0.01',
+      'Content-Type': 'application/json',
+    };
+  }
+
+  // Filtros DSL de fecha: un filtro por año (o por mes completo / día en rangos exactos)
+  function filtrosApi(filtro) {
+    const tipo = filtro.tipoContenido === 'videos' ? 'type:(VIDEOS)' : filtro.tipoContenido === 'fotos' ? 'type:(PHOTOS)' : 'type:(PHOTOS OR VIDEOS)';
+    const lista = [];
+    if (filtro.modoFecha === 'anios') {
+      for (let anio = Number(filtro.anioDesde); anio <= Number(filtro.anioHasta); anio++) {
+        lista.push(`${tipo} AND timeYear:(${anio})`);
+      }
+      return lista;
+    }
+    const [a1, m1, d1] = String(filtro.fechaDesde).split('-').map(Number);
+    const [a2, m2, d2] = String(filtro.fechaHasta).split('-').map(Number);
+    const desde = new Date(a1, m1 - 1, d1);
+    const hasta = new Date(a2, m2 - 1, d2);
+    let cursor = new Date(desde.getFullYear(), desde.getMonth(), 1);
+    let guardia = 0;
+    while (cursor <= hasta && guardia++ < 400) {
+      const anio = cursor.getFullYear();
+      const mes = cursor.getMonth() + 1;
+      const inicioMes = new Date(anio, mes - 1, 1);
+      const finMes = new Date(anio, mes, 0);
+      if (inicioMes >= desde && finMes <= hasta) {
+        lista.push(`${tipo} AND timeYear:(${anio}) AND timeMonth:(${mes})`);
+      } else {
+        const ini = inicioMes < desde ? desde : inicioMes;
+        const fin = finMes > hasta ? hasta : finMes;
+        for (let d = new Date(ini); d <= fin; d.setDate(d.getDate() + 1)) {
+          lista.push(`${tipo} AND timeYear:(${d.getFullYear()}) AND timeMonth:(${d.getMonth() + 1}) AND timeDay:(${d.getDate()})`);
+        }
+      }
+      cursor = new Date(anio, mes, 1);
+    }
+    return lista;
+  }
+
+  function filtroApiEnc(dsl) {
+    return encodeURIComponent(dsl).replace(/%20/g, '+');
+  }
+
+  async function apiListar(ctl, dsl) {
+    const H = cabecerasApiAmazon();
+    const orden = encodeURIComponent("['contentProperties.contentDate DESC']");
+    const fe = filtroApiEnc(dsl);
+    const nodos = new Map();
+    let total = 0;
+    let offset = 0;
+    for (let vuelta = 0; vuelta < 80; vuelta++) {
+      comprobarCancelada(ctl);
+      const url = `/drive/v1/search?asset=ALL&limit=200&offset=${offset}&searchContext=customer&resourceVersion=V2&ContentType=JSON&sort=${orden}&filters=${fe}`;
+      const r = await fetch(url, { credentials: 'include', headers: H });
+      if (!r.ok) throw new Error(`búsqueda API HTTP ${r.status}`);
+      const j = await r.json();
+      if (vuelta === 0) total = Number(j.count) || 0;
+      for (const n of j.data || []) {
+        nodos.set(n.id, {
+          id: n.id,
+          name: n.name,
+          ownerId: n.ownerId,
+          size: n.contentProperties && n.contentProperties.size,
+          contentType: n.contentProperties && n.contentProperties.contentType,
+          contentDate: n.contentProperties && n.contentProperties.contentDate,
+        });
+      }
+      offset += 200;
+      if (offset >= total || (j.data || []).length < 200) break;
+    }
+    return { total, nodos: [...nodos.values()] };
+  }
+
+  async function apiListarFiltro(ctl, filtro) {
+    const lista = filtrosApi(filtro);
+    const todos = new Map();
+    let totalAmazon = 0;
+    for (const dsl of lista) {
+      comprobarCancelada(ctl);
+      const { total, nodos } = await apiListar(ctl, dsl);
+      totalAmazon += total;
+      for (const n of nodos) todos.set(n.id, n);
+      await log(`API "${dsl.slice(0, 78)}": Amazon dice ${total} · recogidos ${nodos.length}`);
+    }
+    return { totalAmazon, nodos: [...todos.values()] };
+  }
+
+  async function procesarPorDatos(ctl, accion, filtro, ajustes, listaApi) {
+    const nodos = listaApi.nodos;
+    if (accion === 'escanear') {
+      await log(`Resultado (datos): ${nodos.length} elementos en el rango.`);
+      await guardarEstado({ total: nodos.length, hechas: 0, fallos: 0, texto: `Encontrados ${nodos.length}` });
+      return;
+    }
+    const estadoReg = await chrome.storage.local.get('descargados');
+    const descargados = new Set(Object.keys(estadoReg.descargados || {}));
+    const pendientes = nodos.filter((n) => !(ajustes.saltarHechas && descargados.has('azn:' + n.id)));
+    const total = pendientes.length;
+    const yaTenia = nodos.length - pendientes.length;
+    await log(`Descarga por datos: ${total} por bajar${yaTenia ? ` (${yaTenia} ya descargadas)` : ''} de ${nodos.length} en el rango.`);
+
+    const nombreSeguro = (n) => (String(n.name || (n.id + '.bin')).replace(/[\\/:*?"<>|]+/g, '_').replace(/[\u0000-\u001f]/g, '').replace(/[. ]+$/, '').slice(0, 170) || 'archivo');
+
+    let hechas = 0;
+    let fallos = 0;
+    let siguiente = 0;
+    let ultimoGuardado = 0;
+    const nuevos = [];
+    const guardarRegistro = async () => {
+      if (!nuevos.length) return;
+      const r = await chrome.storage.local.get('descargados');
+      const d = r.descargados || {};
+      const ahora = Date.now();
+      for (const id of nuevos.splice(0)) d['azn:' + id] = ahora;
+      await chrome.storage.local.set({ descargados: d });
+    };
+    const progreso = async (forzar = false) => {
+      if (!forzar && Date.now() - ultimoGuardado < 700) return;
+      ultimoGuardado = Date.now();
+      await guardarEstado({ total, hechas, fallos });
+    };
+
+    const bajarUno = async (n) => {
+      const url = `https://download-photos.amazon.es/v2/download/signed/${encodeURIComponent(n.id)}?ownerId=${encodeURIComponent(n.ownerId || '')}`;
+      const nombre = nombreSeguro(n);
+      for (let intento = 1; intento <= 2; intento++) {
+        comprobarCancelada(ctl);
+        const resp = await new Promise((resolver) => {
+          chrome.runtime.sendMessage({ tipo: 'descargar_url', url, nombre }, (r) => {
+            if (chrome.runtime.lastError) resolver({ ok: false, error: chrome.runtime.lastError.message });
+            else resolver(r || { ok: false, error: 'sin respuesta' });
+          });
+        });
+        if (!resp.ok) return { ok: false, error: resp.error || 'error al pedir descarga' };
+        const fin = await esperarDescarga(ctl, (e) => e.tipo === 'descarga_terminada' && e.id === resp.id, 40 * 60 * 1000);
+        if (fin && fin.correcta) return { ok: true };
+        if (ctl.cancelado) return { ok: false, cancelado: true, error: 'cancelada' };
+        await log(`Reintento (${intento}): ${nombre}`);
+      }
+      return { ok: false, error: 'descarga sin confirmar' };
+    };
+
+    const trabajadores = Math.max(1, Math.min(4, Number(ajustes.simultaneas) || 3));
+    const currar = async () => {
+      while (true) {
+        const i = siguiente++;
+        if (i >= pendientes.length) return;
+        const n = pendientes[i];
+        const r = await bajarUno(n);
+        if (r.cancelado) return;
+        if (r.ok) {
+          hechas++;
+          nuevos.push(n.id);
+          if (hechas % 25 === 0) {
+            await guardarRegistro();
+            await log(`Descargadas ${hechas}/${total}…`);
+          }
+        } else {
+          fallos++;
+          if (fallos <= 25) await log(`Fallo ${nombreSeguro(n)}: ${r.error}`);
+        }
+        await progreso();
+      }
+    };
+    await Promise.all(Array.from({ length: trabajadores }, () => currar()));
+    await guardarRegistro();
+    await progreso(true);
+    await log(`Descarga por datos terminada: ${hechas} hechas, ${fallos} fallos${yaTenia ? `, ${yaTenia} ya estaban` : ''}.`);
+  }
+
   // ============================ tarea principal ============================
   async function procesar(ctl, accion, filtro, ajustes, opciones = {}) {
     const rango = rangoDeFiltro(filtro);
@@ -377,6 +566,23 @@
     const descargados = new Set(Object.keys(guardado.descargados || {}));
 
     await log(`Tarea ${accion}: ${rango.etiqueta} · ${filtro.tipoContenido}${accion === 'descargar' ? ' · ' + (ajustes.modoDescarga || 'lotes') : ''}`);
+
+    // 0) Camino por datos: API de búsqueda y descarga firmada de Amazon (sin rejilla).
+    if (!opciones.enFiltro && (accion === 'escanear' || accion === 'descargar') && ajustes.usarApiAmazon !== false) {
+      try {
+        await log('Consultando la API de datos de Amazon (por fecha)…');
+        const listaApi = await apiListarFiltro(ctl, filtro);
+        await log(`API: Amazon dice ${listaApi.totalAmazon} · elementos distintos: ${listaApi.nodos.length}`);
+        if (listaApi.nodos.length > 0 || listaApi.totalAmazon === 0) {
+          await procesarPorDatos(ctl, accion, filtro, ajustes, listaApi);
+          return;
+        }
+        await log('La API no devolvió elementos; sigo por la interfaz.');
+      } catch (e) {
+        if (e && e.cancelada) throw e;
+        await log('API de datos no disponible (' + (e && e.message ? e.message : String(e)) + '); sigo por la interfaz.');
+      }
+    }
 
     const faseTarea = accion === 'escanear' ? 'escaneando' : accion === 'descargar' ? 'descargando' : 'borrando';
     const pasos = Array.isArray(opciones.pasos) ? opciones.pasos : null;

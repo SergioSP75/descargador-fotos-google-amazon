@@ -123,6 +123,21 @@ test('pasos del filtro de fechas de Amazon y URL resultante', () => {
   assert.equal(urlDeFiltro({ ruta: '/photos/search/all/2025' }), 'https://www.amazon.es/photos/search/all/2025');
 });
 
+test('filtros DSL de la API de Amazon', () => {
+  const bloque = extraer('  function filtrosApi', '  function filtroApiEnc');
+  const { filtrosApi } = new Function(bloque + '\nreturn { filtrosApi };')();
+  const anios = filtrosApi({ modoFecha: 'anios', tipoContenido: 'todo', anioDesde: 2024, anioHasta: 2025 });
+  assert.deepEqual(anios, ['type:(PHOTOS OR VIDEOS) AND timeYear:(2024)', 'type:(PHOTOS OR VIDEOS) AND timeYear:(2025)']);
+  const fotos = filtrosApi({ modoFecha: 'anios', tipoContenido: 'fotos', anioDesde: 2025, anioHasta: 2025 });
+  assert.deepEqual(fotos, ['type:(PHOTOS) AND timeYear:(2025)']);
+  const meses = filtrosApi({ modoFecha: 'fechas', tipoContenido: 'videos', fechaDesde: '2025-03-01', fechaHasta: '2025-04-30' });
+  assert.deepEqual(meses, ['type:(VIDEOS) AND timeYear:(2025) AND timeMonth:(3)', 'type:(VIDEOS) AND timeYear:(2025) AND timeMonth:(4)']);
+  const dias = filtrosApi({ modoFecha: 'fechas', tipoContenido: 'todo', fechaDesde: '2025-03-10', fechaHasta: '2025-03-12' });
+  assert.equal(dias.length, 3);
+  assert.ok(dias[0].includes('AND timeDay:(10)'));
+  assert.ok(dias[2].includes('AND timeDay:(12)'));
+});
+
 test('patrones de botones descargar y eliminar', () => {
   assert.ok(RE_DESCARGAR.test('Descargar'));
   assert.ok(RE_DESCARGAR.test('Download'));
