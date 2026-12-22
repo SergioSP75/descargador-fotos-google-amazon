@@ -458,7 +458,7 @@
         }
         if (!items.length) {
           if (enBusqueda) {
-            await log('La búsqueda no devuelve elementos.');
+            await log('La búsqueda no devuelve elementos. Si crees que debería haber fotos, desactiva «Usar la búsqueda de Google Photos» en Ajustes y reintenta.');
             break;
           }
           throw new Error('la rejilla está vacía: espera a que carguen las fotos y vuelve a intentarlo');
@@ -689,7 +689,7 @@
       hechas: 0,
       fallos: 0,
       texto: '',
-      log: [...(estado.log || []), `${hora()} ——— ${accion.toUpperCase()} ———`].slice(-200),
+      log: [...(estado.log || []), `${hora()} ——— ${accion.toUpperCase()} ——— ${JSON.stringify({ filtro, ajustes, url: location.href })}`].slice(-200),
     });
     await guardarEstado({});
     try {
@@ -735,8 +735,19 @@
       ejecutarTarea(ctl, pendiente.accion, pendiente.filtro, pendiente.ajustes || {}, { enBusqueda: true });
     } else if (fresca) {
       await chrome.storage.session.remove(CLAVE_PENDIENTE).catch(() => {});
-      await log('No se pudo abrir la vista de búsqueda; la tarea se cancela. Vuelve a lanzarla desde el popup.');
-      await guardarEstado({ enMarcha: false, fase: '', texto: 'Cancelada: no se abrió la búsqueda' });
+      if (tareaActiva) return;
+      // La navegación a /search no nos dejó en la vista de búsqueda: si estamos
+      // en la biblioteca normal, seguimos recorriendo la cronología sin búsqueda.
+      if (/^\/($|u\/\d+\/?$)/.test(location.pathname)) {
+        const ctl = { cancelado: false };
+        tareaActiva = ctl;
+        const ajustesSinBusqueda = { ...(pendiente.ajustes || {}), usarBusqueda: false };
+        log('La búsqueda no se abrió (la web no nos llevó a /search); sigo recorriendo la cronología normal.').catch(() => {});
+        ejecutarTarea(ctl, pendiente.accion, pendiente.filtro, ajustesSinBusqueda, { enBusqueda: false });
+      } else {
+        await log('No se pudo abrir la vista de búsqueda; la tarea se cancela. Vuelve a lanzarla desde el popup.');
+        await guardarEstado({ enMarcha: false, fase: '', texto: 'Cancelada: no se abrió la búsqueda' });
+      }
     } else {
       await chrome.storage.session.remove(CLAVE_PENDIENTE).catch(() => {});
       await guardarEstado({ enMarcha: false, fase: '', texto: 'Tarea caducada (pasó demasiado tiempo)' });

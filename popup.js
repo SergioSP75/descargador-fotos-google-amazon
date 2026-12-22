@@ -201,6 +201,15 @@ function engancharEventos() {
   $('btnDiagnostico').addEventListener('click', async () => {
     await preguntarPestana({ tipo: 'diagnostico' });
   });
+  $('btnCopiar').addEventListener('click', async () => {
+    const texto = $('registro').textContent || '';
+    try {
+      await navigator.clipboard.writeText(texto);
+      anadirLineaLocal('📋 Registro copiado al portapapeles.');
+    } catch (_) {
+      anadirLineaLocal('No se pudo copiar automáticamente; selecciona el texto del registro a mano.');
+    }
+  });
   $('btnOlvidar').addEventListener('click', async () => {
     await chrome.storage.local.remove('descargados');
     anadirLineaLocal('Registro de descargas olvidado.');
@@ -226,6 +235,8 @@ async function lanzar(accion) {
   const resp = await preguntarPestana({ tipo: accion, filtro, ajustes });
   if (!resp || !resp.ok) {
     anadirLineaLocal('✖ ' + ((resp && resp.error) || 'no se pudo iniciar la tarea'));
+  } else {
+    $('textoProgreso').textContent = 'Tarea enviada a la página…';
   }
 }
 

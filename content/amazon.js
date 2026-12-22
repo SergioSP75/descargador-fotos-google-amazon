@@ -592,7 +592,7 @@
       hechas: 0,
       fallos: 0,
       texto: '',
-      log: [...(estado.log || []), `${hora()} ——— ${accion.toUpperCase()} ———`].slice(-200),
+      log: [...(estado.log || []), `${hora()} ——— ${accion.toUpperCase()} ——— ${JSON.stringify({ filtro, ajustes, url: location.href })}`].slice(-200),
     });
     await guardarEstado({});
     try {

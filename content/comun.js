@@ -37,12 +37,33 @@
     return tabIdCache;
   }
 
+  // Además del estado en memoria (storage.session), dejamos el diario en
+  // storage.local para poder analizarlo después desde el perfil de Chrome.
+  async function persistirDiario() {
+    try {
+      await chrome.storage.local.set({
+        diario: (estado.log || []).slice(-150),
+        diario_estado: {
+          enMarcha: !!estado.enMarcha,
+          fase: estado.fase,
+          total: estado.total,
+          hechas: estado.hechas,
+          fallos: estado.fallos,
+          texto: estado.texto,
+          cuando: Date.now(),
+          url: location.href,
+        },
+      });
+    } catch (_) {}
+  }
+
   async function guardarEstado(parcial = {}) {
     Object.assign(estado, parcial);
     await listo;
     try {
       await chrome.storage.session.set({ [CLAVE_ESTADO]: { ...estado } });
     } catch (_) {}
+    await persistirDiario();
   }
 
   async function log(linea) {
@@ -51,6 +72,7 @@
       await listo;
       await chrome.storage.session.set({ [CLAVE_ESTADO]: { ...estado } });
     } catch (_) {}
+    await persistirDiario();
   }
 
   function comprobarCancelada(ctl) {
