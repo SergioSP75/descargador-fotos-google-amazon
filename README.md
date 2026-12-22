@@ -12,6 +12,11 @@ fechas**.
 
 - **Filtro por años** (desde–hasta) o **rango exacto de fechas**.
 - Filtro por tipo: todo, solo fotos o solo vídeos.
+- **Pantalla de selección (Amazon, modo datos)**: al pulsar Descargar se abre una pestaña de la
+  extensión a pantalla completa con **todos los archivos por nombre, fecha y tamaño**, casillas para
+  desmarcar, filtro por nombre, «Marcar filtrados / Nada», y el botón **«Elegir carpeta y descargar»**
+  que pregunta dónde guardar (`showDirectoryPicker`) y escribe ahí directamente (4 a la vez, salta
+  los que ya están con el mismo tamaño, recuerda la carpeta para la próxima vez).
 - **Escanear**: cuenta lo que hay en el rango sin tocar nada.
 - **Descargar**: por lotes en ZIP (hasta 500 por lote, límite observado de Google Photos) o
   foto a foto. Los archivos van a la carpeta de Descargas de Chrome.
