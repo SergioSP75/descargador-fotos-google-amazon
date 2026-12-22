@@ -12,11 +12,15 @@ fechas**.
 
 - **Filtro por años** (desde–hasta) o **rango exacto de fechas**.
 - Filtro por tipo: todo, solo fotos o solo vídeos.
-- **Pantalla de selección (Amazon, modo datos)**: al pulsar Descargar se abre una pestaña de la
-  extensión a pantalla completa con **todos los archivos por nombre, fecha y tamaño**, casillas para
-  desmarcar, filtro por nombre, «Marcar filtrados / Nada», y el botón **«Elegir carpeta y descargar»**
-  que pregunta dónde guardar (`showDirectoryPicker`) y escribe ahí directamente (4 a la vez, salta
-  los que ya están con el mismo tamaño, recuerda la carpeta para la próxima vez).
+- **Pantalla de selección (Amazon, modo datos)**: al pulsar Descargar (o Mover a papelera) se abre una
+  pestaña de la extensión a pantalla completa con **todos los archivos por nombre, fecha y tamaño**,
+  casillas para desmarcar, filtro por nombre (vale también para **buscar vídeos**: usa el tipo
+  «Solo vídeos» en el popup), «Marcar filtrados / Marcar todos / Nada», y los botones:
+  - **«Elegir carpeta y descargar»** (pregunta dónde guardar con `showDirectoryPicker` y escribe ahí
+    directamente, 4 a la vez, salta los que ya están con el mismo tamaño y recuerda la carpeta).
+  - **«Mover selección a la papelera»** (doble pulsación de confirmación; `PATCH /drive/v1/trash`
+    por lotes de 50; Amazon guarda la papelera 90 días y se puede restaurar desde la web).
+  - **«Copiar nombres»** (copia al portapapeles los nombres marcados).
 - **Escanear**: cuenta lo que hay en el rango sin tocar nada.
 - **Descargar**: por lotes en ZIP (hasta 500 por lote, límite observado de Google Photos) o
   foto a foto. Los archivos van a la carpeta de Descargas de Chrome.

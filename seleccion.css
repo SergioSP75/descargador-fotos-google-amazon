@@ -66,6 +66,8 @@ button {
 }
 button:disabled { opacity: 0.5; cursor: default; }
 button.primario { background: var(--acento); border-color: var(--acento); color: #fff; font-weight: 600; }
+button.peligro { background: var(--peligro); border-color: var(--peligro); color: #fff; font-weight: 600; }
+button.peligro.confirmar { outline: 3px solid #ffb300; }
 button.secundario { background: transparent; }
 .contador { margin-left: auto; font-weight: 600; }
 .cabecera-tabla, .fila {

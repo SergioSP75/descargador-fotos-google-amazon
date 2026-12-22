@@ -476,8 +476,45 @@
     return { totalAmazon, nodos: [...todos.values()] };
   }
 
+  // Mover a la papelera de Amazon (op:"add") por lotes de 50 nodeIds.
+  async function borrarNodosPorApi(ids) {
+    const H = cabecerasApiAmazon();
+    const out = { ok: true, hechos: 0, fallos: 0, error: '' };
+    for (let i = 0; i < ids.length; i += 50) {
+      const trozo = ids.slice(i, i + 50);
+      try {
+        const r = await fetch('/drive/v1/trash?resourceVersion=V2&ContentType=JSON', {
+          method: 'PATCH',
+          credentials: 'include',
+          headers: H,
+          body: JSON.stringify({ recurse: 'true', op: 'add', conflictResolution: 'RENAME', value: trozo }),
+        });
+        if (r.status === 401 || r.status === 403) {
+          out.ok = false;
+          out.error = 'sesión no autorizada (' + r.status + ')';
+          out.fallos += trozo.length;
+          break;
+        }
+        if (!r.ok) {
+          out.ok = false;
+          out.error = 'HTTP ' + r.status;
+          out.fallos += trozo.length;
+          break;
+        }
+        out.hechos += trozo.length;
+      } catch (e) {
+        out.ok = false;
+        out.error = (e && e.message) || String(e);
+        out.fallos += trozo.length;
+        break;
+      }
+    }
+    return out;
+  }
+
   async function procesarPorDatos(ctl, accion, filtro, ajustes, listaApi) {
     const nodos = listaApi.nodos;
+    const esBorrar = accion === 'borrar';
     if (accion === 'escanear') {
       await log(`Resultado (datos): ${nodos.length} elementos en el rango.`);
       await guardarEstado({ total: nodos.length, hechas: 0, fallos: 0, texto: `Encontrados ${nodos.length}` });
@@ -485,21 +522,25 @@
     }
     const estadoReg = await chrome.storage.local.get('descargados');
     const descargados = new Set(Object.keys(estadoReg.descargados || {}));
-    const pendientes = nodos.filter((n) => !(ajustes.saltarHechas && descargados.has('azn:' + n.id)));
+    const pendientes = esBorrar ? nodos.slice() : nodos.filter((n) => !(ajustes.saltarHechas && descargados.has('azn:' + n.id)));
     const total = pendientes.length;
-    const yaTenia = nodos.length - pendientes.length;
-    await log(`Descarga por datos: ${total} por bajar${yaTenia ? ` (${yaTenia} ya descargadas)` : ''} de ${nodos.length} en el rango.`);
+    const yaTenia = esBorrar ? 0 : nodos.length - pendientes.length;
+    await log(esBorrar
+      ? `Borrar por datos: ${total} de ${nodos.length} en el rango.`
+      : `Descarga por datos: ${total} por bajar${yaTenia ? ` (${yaTenia} ya descargadas)` : ''} de ${nodos.length} en el rango.`);
     if (!pendientes.length) {
-      await log('No queda nada por descargar.');
-      await guardarEstado({ total: 0, hechas: 0, fallos: 0, texto: 'Nada por descargar' });
+      await log(esBorrar ? 'No hay nada que borrar.' : 'No queda nada por descargar.');
+      await guardarEstado({ total: 0, hechas: 0, fallos: 0, texto: esBorrar ? 'Nada que borrar' : 'Nada por descargar' });
       return;
     }
 
-    // Pantalla completa de selección: lista por nombre con casillas y elección de carpeta.
+    // Pantalla completa de selección: lista por nombre con casillas; desde ella se
+    // elige carpeta para copiar/descargar o se manda lo marcado a la papelera.
     try {
       await chrome.storage.session.set({
         descarga_pendiente: {
           sitio: 'amazon',
+          accion: esBorrar ? 'borrar' : 'descargar',
           rango: rangoDeFiltro(filtro).etiqueta,
           totalAmazon: listaApi.totalAmazon,
           yaDescargadas: yaTenia,
@@ -518,13 +559,17 @@
       });
       if (abierta && abierta.ok) {
         const suma = pendientes.reduce((a, n) => a + (Number(n.size) || 0), 0);
-        await log(`Abierta la pantalla de selección: ${pendientes.length} archivos (${(suma / 1e9).toFixed(2)} GB). Revisa, desmarca lo que quieras y pulsa «Elegir carpeta y descargar».`);
+        await log(esBorrar
+          ? `Abierta la pantalla de selección para borrar: ${pendientes.length} archivos. Revisa, desmarca lo que quieras y pulsa «Mover selección a la papelera».`
+          : `Abierta la pantalla de selección: ${pendientes.length} archivos (${(suma / 1e9).toFixed(2)} GB). Revisa, desmarca lo que quieras y pulsa «Elegir carpeta y descargar».`);
         await guardarEstado({ total: pendientes.length, hechas: 0, fallos: 0, texto: `En pantalla de selección: ${pendientes.length} archivos` });
         return;
       }
-      await log('No se pudo abrir la pantalla de selección (' + ((abierta && abierta.error) || '?') + '); descargo directamente.');
+      await log('No se pudo abrir la pantalla de selección (' + ((abierta && abierta.error) || '?') + ')' + (esBorrar ? '; no borro sin revisar.' : '; descargo directamente.'));
+      if (esBorrar) return;
     } catch (e) {
-      await log('Fallo preparando la pantalla de selección: ' + ((e && e.message) || e) + '; descargo directamente.');
+      await log('Fallo preparando la pantalla de selección: ' + ((e && e.message) || e) + (esBorrar ? '; no borro sin revisar.' : '; descargo directamente.'));
+      if (esBorrar) return;
     }
 
     const nombreSeguro = (n) => (String(n.name || (n.id + '.bin')).replace(/[\\/:*?"<>|]+/g, '_').replace(/[\u0000-\u001f]/g, '').replace(/[. ]+$/, '').slice(0, 170) || 'archivo');
@@ -605,7 +650,7 @@
     await log(`Tarea ${accion}: ${rango.etiqueta} · ${filtro.tipoContenido}${accion === 'descargar' ? ' · ' + (ajustes.modoDescarga || 'lotes') : ''}`);
 
     // 0) Camino por datos: API de búsqueda y descarga firmada de Amazon (sin rejilla).
-    if (!opciones.enFiltro && (accion === 'escanear' || accion === 'descargar') && ajustes.usarApiAmazon !== false) {
+    if (!opciones.enFiltro && (accion === 'escanear' || accion === 'descargar' || accion === 'borrar') && ajustes.usarApiAmazon !== false) {
       try {
         await log('Consultando la API de datos de Amazon (por fecha)…');
         const listaApi = await apiListarFiltro(ctl, filtro);
@@ -1164,6 +1209,12 @@
     }
     if (msg.tipo === 'diagnostico') {
       diagnostico().then((r) => responder(r)).catch((e) => responder({ ok: false, error: String(e) }));
+      return true;
+    }
+    if (msg.tipo === 'borrar_nodos') {
+      borrarNodosPorApi(Array.isArray(msg.ids) ? msg.ids : [])
+        .then((r) => responder(r))
+        .catch((e) => responder({ ok: false, error: String(e) }));
       return true;
     }
     if (msg.tipo === 'escanear' || msg.tipo === 'descargar' || msg.tipo === 'borrar') {

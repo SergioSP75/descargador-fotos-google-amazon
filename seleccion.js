@@ -14,6 +14,8 @@ let ejecutando = false;
 let cancelado = false;
 let abortado = false;
 let pintarPendiente = false;
+let confirmandoBorrado = false;
+let temporizadorConfirmar = null;
 
 // ---------------- utilidades ----------------
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -171,9 +173,19 @@ function actualizarContadores() {
   $('contadorSel').textContent = `Marcados: ${marcados} de ${total} · ${formatoTam(bytes)}`;
   const btn = $('btnDescargar');
   btn.disabled = ejecutando || marcados === 0;
+  $('btnBorrar').disabled = ejecutando || marcados === 0;
+  $('btnCopiarNombres').disabled = ejecutando || marcados === 0;
   $('btnTodo').disabled = ejecutando;
   $('btnNada').disabled = ejecutando;
   $('btnMarcarFiltrados').disabled = ejecutando;
+}
+
+function resetConfirmarBorrado() {
+  confirmandoBorrado = false;
+  if (temporizadorConfirmar) clearTimeout(temporizadorConfirmar);
+  temporizadorConfirmar = null;
+  $('btnBorrar').classList.remove('confirmar');
+  $('btnBorrar').textContent = 'Mover selección a la papelera';
 }
 
 function pintarProgreso() {
@@ -340,6 +352,81 @@ async function elegirYComenzar() {
   await descargar(dir, sel);
 }
 
+// ---------------- borrar (papelera de Amazon) y copiar nombres ----------------
+async function borrarSeleccion() {
+  const sel = items.filter((it) => it.marcado && it.estado !== 'En papelera');
+  if (!sel.length) {
+    registrar('No hay archivos marcados para borrar.');
+    return;
+  }
+  if (ejecutando) return;
+  let pestanas = [];
+  try {
+    pestanas = await chrome.tabs.query({ url: 'https://www.amazon.es/photos/*' });
+  } catch (_) {}
+  if (!pestanas.length) {
+    registrar('Abre una pestaña de Amazon Photos (con la sesión iniciada) para poder mover a la papelera.');
+    return;
+  }
+  ejecutando = true;
+  $('btnDescargar').disabled = true;
+  $('btnBorrar').disabled = true;
+  $('btnCancelar').disabled = true;
+  $('btnRecordada').disabled = true;
+  actualizarContadores();
+  const total = sel.length;
+  const ids = sel.map((it) => it.nodo.id);
+  let movidos = 0;
+  let error = '';
+  $('textoProgreso').textContent = `Moviendo a la papelera 0/${total}…`;
+  for (let i = 0; i < ids.length; i += 50) {
+    const trozo = ids.slice(i, i + 50);
+    let resp = null;
+    try {
+      resp = await chrome.tabs.sendMessage(pestanas[0].id, { tipo: 'borrar_nodos', ids: trozo });
+    } catch (e) {
+      resp = { ok: false, error: (e && e.message) || String(e) };
+    }
+    if (!resp || !resp.ok) {
+      error = (resp && resp.error) || 'error al borrar';
+      break;
+    }
+    movidos += trozo.length;
+    $('textoProgreso').textContent = `Moviendo a la papelera ${movidos}/${total}…`;
+  }
+  const setIds = new Set(ids.slice(0, movidos));
+  for (const it of items) {
+    if (setIds.has(it.nodo.id)) {
+      it.estado = 'En papelera';
+      it.marcado = false;
+    }
+  }
+  redibujar();
+  ejecutando = false;
+  $('btnCancelar').disabled = true;
+  $('btnRecordada').disabled = false;
+  actualizarContadores();
+  if (error) {
+    registrar(`Borrado incompleto: ${movidos} movidos a la papelera; ${error}`);
+    $('textoProgreso').textContent = `Papelera: ${movidos}/${total} · error: ${error}`;
+  } else {
+    registrar(`Movidos a la papelera: ${movidos} de ${total}. (Amazon Photos guarda la papelera 90 días y se pueden restaurar desde allí.)`);
+    $('textoProgreso').textContent = `Movidos a la papelera: ${movidos} de ${total}`;
+  }
+}
+
+async function copiarNombres() {
+  const sel = items.filter((it) => it.marcado);
+  if (!sel.length) return;
+  const texto = sel.map((it) => it.nombre).join('\n');
+  try {
+    await navigator.clipboard.writeText(texto);
+    registrar(`Copiados ${sel.length} nombres al portapapeles.`);
+  } catch (e) {
+    registrar('No se pudo copiar al portapapeles: ' + ((e && e.message) || e));
+  }
+}
+
 async function usarRecordada() {
   if (ejecutando) return;
   const h = await leerHandle();
@@ -381,6 +468,24 @@ async function iniciar() {
     redibujar();
   });
   $('btnDescargar').addEventListener('click', elegirYComenzar);
+  $('btnBorrar').addEventListener('click', () => {
+    if (ejecutando) return;
+    const sel = items.filter((it) => it.marcado && it.estado !== 'En papelera');
+    if (!sel.length) {
+      registrar('No hay archivos marcados para borrar.');
+      return;
+    }
+    if (!confirmandoBorrado) {
+      confirmandoBorrado = true;
+      $('btnBorrar').classList.add('confirmar');
+      $('btnBorrar').textContent = `¿Seguro? Mover ${sel.length} a la papelera (pulsa otra vez)`;
+      temporizadorConfirmar = setTimeout(resetConfirmarBorrado, 6000);
+      return;
+    }
+    resetConfirmarBorrado();
+    borrarSeleccion();
+  });
+  $('btnCopiarNombres').addEventListener('click', copiarNombres);
   $('btnRecordada').addEventListener('click', usarRecordada);
   $('btnCancelar').addEventListener('click', () => {
     cancelado = true;
