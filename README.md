@@ -57,7 +57,9 @@ indica.
 Ajustes:
 
 - **Forma de descarga**: lotes ZIP o foto a foto.
-- **Elementos por lote ZIP** (20–500).
+- **Elementos por lote ZIP**: Google Photos admite de forma observada ~500 por ZIP (no es
+  un límite publicado oficialmente; sigue siendo ~500 en 2026), así que en Google se recorta a
+  500. En Amazon Photos se admite hasta 1.000 (ayuda heredada de Amazon: 1.000 archivos o 5 GB).
 - **Pausa entre acciones** (ms).
 - **Comprobar el día exacto en los meses frontera** (Google): si un grupo de mes solo solapa en
   parte con el rango, se abre la foto para leer el día; si no se puede, se omite (nunca se

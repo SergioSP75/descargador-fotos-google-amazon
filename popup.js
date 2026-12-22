@@ -226,7 +226,7 @@ async function lanzar(accion) {
   guardarPreferencias();
   const ajustes = {
     modoDescarga: $('modoDescarga').value,
-    tamanoLote: Math.min(500, Math.max(20, Number($('tamanoLote').value) || 400)),
+    tamanoLote: Math.min(1000, Math.max(20, Number($('tamanoLote').value) || 400)),
     pausaMs: limitarPausa($('pausaMs').value),
     saltarHechas: $('saltarHechas').checked,
     precisarFrontera: $('precisarFrontera').checked,

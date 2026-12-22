@@ -335,7 +335,7 @@
     const decididos = new Set();
     const contadasSinFecha = new Set();
     const tam = accion === 'descargar'
-      ? (ajustes.modoDescarga === 'individual' ? 1 : Math.max(1, Math.min(500, Number(ajustes.tamanoLote) || 400)))
+      ? (ajustes.modoDescarga === 'individual' ? 1 : Math.max(1, Math.min(1000, Number(ajustes.tamanoLote) || 400)))
       : 300;
     let total = 0;
     let hechas = 0;
