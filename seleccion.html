@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <title>Descargar — elige los archivos</title>
+  <link rel="stylesheet" href="seleccion.css">
+</head>
+<body>
+  <header>
+    <h1 id="titulo">Descargar fotos</h1>
+    <span id="resumen" class="resumen">Cargando lista…</span>
+  </header>
+
+  <section class="barra">
+    <input id="filtroTexto" type="search" placeholder="Filtrar por nombre…" aria-label="Filtrar por nombre">
+    <button id="btnMarcarFiltrados" class="secundario">Marcar filtrados</button>
+    <button id="btnNada" class="secundario">Quitar todos</button>
+    <button id="btnTodo" class="secundario">Marcar todos</button>
+    <span id="contadorSel" class="contador"></span>
+  </section>
+
+  <section class="cabecera-tabla" aria-hidden="true">
+    <span></span>
+    <span>Nombre</span>
+    <span>Fecha</span>
+    <span>Tamaño</span>
+    <span>Estado</span>
+  </section>
+  <main id="lista" class="lista" tabindex="0"></main>
+
+  <footer>
+    <div class="progreso">
+      <div class="barra-progreso"><div id="barraRelleno"></div></div>
+      <span id="textoProgreso">Sin empezar</span>
+    </div>
+    <div class="acciones">
+      <button id="btnDescargar" class="primario" disabled>Elegir carpeta y descargar</button>
+      <button id="btnRecordada" class="secundario oculto">Usar carpeta recordada</button>
+      <button id="btnCancelar" class="secundario" disabled>Cancelar</button>
+      <button id="btnCerrar" class="secundario">Cerrar</button>
+    </div>
+    <pre id="log" class="log" aria-live="polite"></pre>
+  </footer>
+
+  <script src="seleccion.js"></script>
+</body>
+</html>

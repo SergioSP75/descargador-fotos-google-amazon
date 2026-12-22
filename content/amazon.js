@@ -489,6 +489,43 @@
     const total = pendientes.length;
     const yaTenia = nodos.length - pendientes.length;
     await log(`Descarga por datos: ${total} por bajar${yaTenia ? ` (${yaTenia} ya descargadas)` : ''} de ${nodos.length} en el rango.`);
+    if (!pendientes.length) {
+      await log('No queda nada por descargar.');
+      await guardarEstado({ total: 0, hechas: 0, fallos: 0, texto: 'Nada por descargar' });
+      return;
+    }
+
+    // Pantalla completa de selección: lista por nombre con casillas y elección de carpeta.
+    try {
+      await chrome.storage.session.set({
+        descarga_pendiente: {
+          sitio: 'amazon',
+          rango: rangoDeFiltro(filtro).etiqueta,
+          totalAmazon: listaApi.totalAmazon,
+          yaDescargadas: yaTenia,
+          nodos: pendientes.map((n) => ({
+            id: n.id, name: n.name, ownerId: n.ownerId,
+            size: n.size, contentDate: n.contentDate, contentType: n.contentType,
+          })),
+          cuando: Date.now(),
+        },
+      });
+      const abierta = await new Promise((resolver) => {
+        chrome.runtime.sendMessage({ tipo: 'abrir_seleccion' }, (r) => {
+          if (chrome.runtime.lastError) resolver({ ok: false, error: chrome.runtime.lastError.message });
+          else resolver(r || { ok: false, error: 'sin respuesta' });
+        });
+      });
+      if (abierta && abierta.ok) {
+        const suma = pendientes.reduce((a, n) => a + (Number(n.size) || 0), 0);
+        await log(`Abierta la pantalla de selección: ${pendientes.length} archivos (${(suma / 1e9).toFixed(2)} GB). Revisa, desmarca lo que quieras y pulsa «Elegir carpeta y descargar».`);
+        await guardarEstado({ total: pendientes.length, hechas: 0, fallos: 0, texto: `En pantalla de selección: ${pendientes.length} archivos` });
+        return;
+      }
+      await log('No se pudo abrir la pantalla de selección (' + ((abierta && abierta.error) || '?') + '); descargo directamente.');
+    } catch (e) {
+      await log('Fallo preparando la pantalla de selección: ' + ((e && e.message) || e) + '; descargo directamente.');
+    }
 
     const nombreSeguro = (n) => (String(n.name || (n.id + '.bin')).replace(/[\\/:*?"<>|]+/g, '_').replace(/[\u0000-\u001f]/g, '').replace(/[. ]+$/, '').slice(0, 170) || 'archivo');
 

@@ -59,6 +59,20 @@ test('sintaxis correcta de todos los scripts de la extensión', () => {
   }
 });
 
+test('pantalla de selección: existe y sus ids/scripts son coherentes', () => {
+  const html = fs.readFileSync(path.join(raiz, 'seleccion.html'), 'utf8');
+  assert.ok(fs.existsSync(path.join(raiz, 'seleccion.css')));
+  assert.ok(fs.existsSync(path.join(raiz, 'seleccion.js')));
+  const codigo = fs.readFileSync(path.join(raiz, 'seleccion.js'), 'utf8');
+  const ids = new Set();
+  for (const m of codigo.matchAll(/\$\('([A-Za-z0-9_]+)'\)/g)) ids.add(m[1]);
+  assert.ok(ids.size > 8, 'se esperaban ids en seleccion.js');
+  for (const id of ids) {
+    assert.ok(new RegExp(`id="${id}"`).test(html), `seleccion.html no tiene id="${id}"`);
+  }
+  assert.ok(manifest.host_permissions.includes('https://download-photos.amazon.es/*'), 'falta el permiso de descarga de Amazon');
+});
+
 test('los ids que usa popup.js existen en popup.html', () => {
   const html = fs.readFileSync(path.join(raiz, 'popup.html'), 'utf8');
   const codigo = fs.readFileSync(path.join(raiz, 'popup.js'), 'utf8');

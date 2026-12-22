@@ -65,6 +65,26 @@ chrome.runtime.onMessage.addListener((msg, emisor, responder) => {
     responder({ ok: true, tabId: emisor && emisor.tab ? emisor.tab.id : null });
     return true;
   }
+  if (msg.tipo === 'abrir_seleccion') {
+    const url = chrome.runtime.getURL('seleccion.html');
+    (async () => {
+      try {
+        const todas = await chrome.tabs.query({});
+        const existente = todas.find((t) => String(t.url || '').startsWith(url));
+        if (existente) {
+          await chrome.tabs.update(existente.id, { active: true });
+          await chrome.tabs.reload(existente.id);
+          responder({ ok: true, tabId: existente.id, reutilizada: true });
+        } else {
+          const t = await chrome.tabs.create({ url, active: true });
+          responder({ ok: true, tabId: t.id });
+        }
+      } catch (e) {
+        responder({ ok: false, error: (e && e.message) || String(e) });
+      }
+    })();
+    return true;
+  }
   if (msg.tipo === 'descargar_url') {
     const { url, nombre } = msg;
     if (!url) {
