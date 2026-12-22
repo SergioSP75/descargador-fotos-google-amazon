@@ -59,6 +59,7 @@ async function cargarPreferencias() {
   if (p.saltarHechas === false) $('saltarHechas').checked = false;
   if (p.precisarFrontera === false) $('precisarFrontera').checked = false;
   if (p.usarBusqueda === false) $('usarBusqueda').checked = false;
+  if (p.usarFiltroAmazon === false) $('usarFiltroAmazon').checked = false;
   actualizarVisibilidadFechas();
   actualizarVisibilidadLote();
 }
@@ -72,6 +73,7 @@ function guardarPreferencias() {
     saltarHechas: $('saltarHechas').checked,
     precisarFrontera: $('precisarFrontera').checked,
     usarBusqueda: $('usarBusqueda').checked,
+    usarFiltroAmazon: $('usarFiltroAmazon').checked,
   };
   chrome.storage.local.set({ preferencias });
 }
@@ -147,6 +149,7 @@ async function conectar() {
   sitioActual = esGoogle ? 'google' : 'amazon';
   $('tituloSitio').textContent = esGoogle ? 'Google Photos' : 'Amazon Photos';
   $('filaBusqueda').classList.toggle('oculto', !esGoogle);
+  $('filaFiltroAmazon').classList.toggle('oculto', esGoogle);
 
   const resp = await preguntarPestana({ tipo: 'ping' });
   if (!resp.ok) {
@@ -195,7 +198,7 @@ function engancharEventos() {
     r.addEventListener('change', guardarPreferencias)
   );
   $('modoDescarga').addEventListener('change', () => { actualizarVisibilidadLote(); guardarPreferencias(); });
-  ['anioDesde', 'anioHasta', 'fechaDesde', 'fechaHasta', 'tamanoLote', 'pausaMs', 'saltarHechas', 'precisarFrontera', 'usarBusqueda'].forEach((id) => {
+  ['anioDesde', 'anioHasta', 'fechaDesde', 'fechaHasta', 'tamanoLote', 'pausaMs', 'saltarHechas', 'precisarFrontera', 'usarBusqueda', 'usarFiltroAmazon'].forEach((id) => {
     $(id).addEventListener('change', guardarPreferencias);
   });
 
@@ -239,6 +242,7 @@ async function lanzar(accion) {
     saltarHechas: $('saltarHechas').checked,
     precisarFrontera: $('precisarFrontera').checked,
     usarBusqueda: $('usarBusqueda').checked,
+    usarFiltroAmazon: $('usarFiltroAmazon').checked,
   };
   const resp = await preguntarPestana({ tipo: accion, filtro, ajustes });
   if (!resp || !resp.ok) {

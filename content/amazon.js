@@ -19,7 +19,7 @@
     avisarDescarga, vaciarDescargas, esperarDescarga,
     parsearFechaTexto, rangoDeFiltro, solapa, dentro, normalizar,
     esVisible, ariaLabelDe, buscarScroller, irAlInicio, avanzarUnaPantalla, buscarBoton,
-    tabId, contadorBarra,
+    tabId, listo, contadorBarra,
   } = C;
 
   let tareaActiva = null;
@@ -27,6 +27,54 @@
   const RE_GRUPO = /(select all|seleccionar (todas|todos|todo)|todas las (fotos|imágenes|imagenes)|all (photos|items)|seleccionar todo)/i;
   const RE_DESCARGAR = /\b(descargar|download)\b/i;
   const RE_ELIMINAR = /\b(eliminar|borrar|delete|papelera|trash|move to trash)\b/i;
+
+  // ===================== filtro de fechas de Amazon =====================
+  // Amazon usa la vista /photos/all?timeYear=2025&lcf=time (y, por lo que
+  // parece, timeMonth=1..12 y timeDay=1..31; verificado solo para "sin fecha"
+  // con timeYear=1000). Cada paso es una navegación que recarga la página y
+  // la tarea se reanuda (tarea_pendiente en storage.session).
+  const CLAVE_PENDIENTE = 'tarea_pendiente';
+
+  function pasosDeFiltro(filtro) {
+    const pasos = [];
+    if (filtro.modoFecha === 'anios') {
+      for (let anio = Number(filtro.anioDesde); anio <= Number(filtro.anioHasta); anio++) {
+        pasos.push({ etiqueta: String(anio), params: { timeYear: anio, lcf: 'time' } });
+      }
+      return pasos;
+    }
+    const [a1, m1, d1] = String(filtro.fechaDesde).split('-').map(Number);
+    const [a2, m2, d2] = String(filtro.fechaHasta).split('-').map(Number);
+    const desde = new Date(a1, m1 - 1, d1);
+    const hasta = new Date(a2, m2 - 1, d2);
+    let cursor = new Date(desde.getFullYear(), desde.getMonth(), 1);
+    let guardia = 0;
+    while (cursor <= hasta && guardia++ < 600) {
+      const anio = cursor.getFullYear();
+      const mes = cursor.getMonth() + 1;
+      const inicioMes = new Date(anio, mes - 1, 1);
+      const finMes = new Date(anio, mes, 0);
+      if (inicioMes >= desde && finMes <= hasta) {
+        pasos.push({ etiqueta: `${mes}/${anio}`, params: { timeYear: anio, timeMonth: mes, lcf: 'time' } });
+      } else {
+        const ini = inicioMes < desde ? desde : inicioMes;
+        const fin = finMes > hasta ? hasta : finMes;
+        for (let d = new Date(ini); d <= fin; d.setDate(d.getDate() + 1)) {
+          pasos.push({
+            etiqueta: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`,
+            params: { timeYear: d.getFullYear(), timeMonth: d.getMonth() + 1, timeDay: d.getDate(), lcf: 'time' },
+          });
+        }
+      }
+      cursor = new Date(anio, mes, 1);
+    }
+    return pasos;
+  }
+
+  function urlDeFiltro(params) {
+    const q = Object.entries(params).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
+    return `${location.origin}/photos/all?${q}`;
+  }
 
   function esControl(el) {
     if (!el || !el.matches) return false;
@@ -64,7 +112,7 @@
   // ========================== lectura de la rejilla ==========================
   const SEL_NODOS = [
     'h1', 'h2', 'h3', 'h4', '[role="heading"]',
-    '[class*="date" i]', '[class*="header" i]', '[class*="title" i]',
+    '[class*="date" i]',
     '[class*="count-select" i]', 'input[type="checkbox"]', '[role="checkbox"]',
     'button[aria-label*="select" i]', 'button[aria-label*="selecc" i]',
   ].join(', ');
@@ -185,6 +233,8 @@
     if (accion === 'descargar' && ajustes.saltarHechas && item.clave && descargados.has(item.clave)) {
       return { si: false, motivo: 'ya-descargada', frontera: false };
     }
+    // Vista ya filtrada por Amazon: todo lo que muestra entra (salvo tipo/registro)
+    if (datos.aceptarTodo) return { si: true, frontera: false };
     const opciones = [item.fechaPropia, item.fechaGrupo].filter(Boolean);
     if (!opciones.length) return { si: false, motivo: 'sin-fecha', frontera: false };
     const peso = { dia: 4, semana: 3, mes: 2, anio: 1 };
@@ -314,17 +364,68 @@
   }
 
   // ============================ tarea principal ============================
-  async function procesar(ctl, accion, filtro, ajustes) {
+  async function procesar(ctl, accion, filtro, ajustes, opciones = {}) {
     const rango = rangoDeFiltro(filtro);
     const guardado = await chrome.storage.local.get('descargados');
     const descargados = new Set(Object.keys(guardado.descargados || {}));
-    const scroller = buscarScroller();
-    if (!scroller) throw new Error('no encuentro la lista desplazable de Amazon Photos (¿estás en Fotos → Todo?)');
 
     await log(`Tarea ${accion}: ${rango.etiqueta} · ${filtro.tipoContenido}${accion === 'descargar' ? ' · ' + (ajustes.modoDescarga || 'lotes') : ''}`);
 
+    const faseTarea = accion === 'escanear' ? 'escaneando' : accion === 'descargar' ? 'descargando' : 'borrando';
+    const pasos = Array.isArray(opciones.pasos) ? opciones.pasos : null;
+    let indicePaso = typeof opciones.indice === 'number' ? opciones.indice : 0;
+    let altoReferencia = Number(opciones.altoReferencia) || 0;
+    let enFiltro = !!opciones.enFiltro;
+    let aceptarTodo = false;
+
+    // 1) Abrir la vista de Amazon filtrada por fecha (/photos/all?timeYear=...&lcf=time).
+    //    La página se recarga y la tarea se reanuda con opciones.enFiltro = true.
+    if (!enFiltro && ajustes.usarFiltroAmazon !== false) {
+      const lista = pasosDeFiltro(filtro);
+      if (lista.length) {
+        const sc0 = buscarScroller();
+        altoReferencia = sc0 ? sc0.scrollHeight : 0;
+        const miTab = await tabId();
+        await log(`Abriendo el filtro de fechas de Amazon: paso 1/${lista.length} (${lista[0].etiqueta}) · ${JSON.stringify(lista[0].params)}`);
+        await chrome.storage.session.set({
+          [CLAVE_PENDIENTE]: { accion, filtro, ajustes, pasos: lista, indice: 0, tabId: miTab, creada: Date.now(), altoReferencia },
+        });
+        await guardarEstado({ enMarcha: true, fase: faseTarea, texto: `abriendo filtro ${lista[0].etiqueta}...` });
+        location.assign(urlDeFiltro(lista[0].params));
+        await new Promise(() => {});
+      }
+    }
+
+    // 2) Si venimos de esa navegación, comprobar que el filtro se ha aplicado
+    if (enFiltro && pasos && pasos.length) {
+      const paso = pasos[indicePaso];
+      const paramsEnUrl = new URLSearchParams(location.search);
+      const conserva = !!paso && Object.entries(paso.params).every(([k, v]) => String(paramsEnUrl.get(k)) === String(v));
+      await log(`Reanudada en vista filtrada de Amazon: paso ${indicePaso + 1}/${pasos.length} (${paso ? paso.etiqueta : '?'}) · ${location.pathname}${location.search}`);
+      if (!conserva) {
+        await log('Amazon no mantiene los parámetros del filtro en la URL: no puedo confirmar que la vista esté filtrada; no actúo en este paso.');
+      } else {
+        for (let i = 0; i < 60; i++) {
+          comprobarCancelada(ctl);
+          await dormir(250);
+          if (document.querySelector('img')) break;
+        }
+        const sc1 = buscarScroller();
+        const altoAhora = sc1 ? sc1.scrollHeight : 0;
+        const proporcion = altoReferencia > 0 ? altoAhora / altoReferencia : 0;
+        const pareceFiltrada = altoReferencia === 0 || proporcion <= 0.7;
+        await log(`Vista filtrada: ${Math.round(altoAhora)} px cargados (sin filtro: ${Math.round(altoReferencia)} px, ${Math.round(proporcion * 100)}%) → ${pareceFiltrada ? 'la doy por filtrada' : 'NO parece filtrada'}`);
+        if (pareceFiltrada) aceptarTodo = true;
+        else await log('Amazon parece haber ignorado el filtro de fechas (la lista ocupa casi lo mismo): no actúo para no salirme del rango. Puedes desmarcar el filtro de Amazon en Ajustes.');
+      }
+    }
+    const saltarPaso = enFiltro && pasos && pasos.length && !aceptarTodo;
+
+    const scroller = buscarScroller();
+    if (!scroller) throw new Error('no encuentro la lista desplazable de Amazon Photos (¿estás en Fotos → Todo?)');
+
     // Si había elementos marcados a mano, no los mezclamos con nuestro lote.
-    if (!(await limpiarSeleccion())) {
+    if (!saltarPaso && !(await limpiarSeleccion())) {
       throw new Error('no pude limpiar la selección que había en la página; desmarca a mano y vuelve a intentarlo');
     }
 
@@ -387,7 +488,7 @@
       await pausa(ctl, ajustes.pausaMs);
     };
 
-    for (let vuelta = 0; vuelta < 8000; vuelta++) {
+    for (let vuelta = 0; vuelta < 8000 && !saltarPaso; vuelta++) {
       comprobarCancelada(ctl);
       ctx.aplazados.clear();
 
@@ -410,7 +511,7 @@
 
       const vs0 = visibles();
       const conFecha = vs0.filter((it) => it.fechaPropia || it.fechaGrupo);
-      if (vs0.length && conFecha.length === vs0.length &&
+      if (!aceptarTodo && vs0.length && conFecha.length === vs0.length &&
           conFecha.every((it) => (it.fechaPropia || it.fechaGrupo).desdeMs > rango.hastaMs)) {
         const avRapido = await avanzarUnaPantalla(scroller, ctl, 1);
         if (avRapido.alFinal && avRapido.noSeMueve) {
@@ -431,8 +532,9 @@
         const it = pendiente;
 
         // Sin fecha visible: se aplaza para poder reconsiderarlo si la cabecera
-        // aparece en otra lectura (no se marca como decidido).
-        if (!(it.fechaPropia || it.fechaGrupo)) {
+        // aparece en otra lectura (no se marca como decidido). En la vista
+        // filtrada de Amazon no hacen falta fechas.
+        if (!aceptarTodo && !(it.fechaPropia || it.fechaGrupo)) {
           if (!contadasSinFecha.has(it.clave)) {
             contadasSinFecha.add(it.clave);
             cuenta.sinFecha++;
@@ -442,7 +544,7 @@
         }
         decididos.add(it.clave);
 
-        const d = decidir(it, rango, filtro, { ajustes, descargados, accion });
+        const d = decidir(it, rango, filtro, { ajustes, descargados, accion, aceptarTodo });
         if (d.frontera) {
           cuenta.frontera++;
           // Amazon no tiene visor con día fiable desde aquí: se omite la frontera.
@@ -482,7 +584,7 @@
       await guardarEstado({ total, hechas, fallos });
 
       const vs = visibles();
-      const todasAntiguas = vs.length > 0 && vs.every((it) => {
+      const todasAntiguas = !aceptarTodo && vs.length > 0 && vs.every((it) => {
         const f = it.fechaPropia || it.fechaGrupo;
         return f && f.hastaMs < rango.desdeMs;
       });
@@ -508,18 +610,37 @@
       } else vueltasSinMovimiento = 0;
     }
 
-    if (accion !== 'escanear' && lote.length) await enviarLote();
+    if (!saltarPaso && accion !== 'escanear' && lote.length) await enviarLote();
 
-    if (accion === 'escanear') {
+    if (saltarPaso) {
+      await log('Paso omitido sin tocar nada (no se pudo confirmar el filtro de fechas).');
+    } else if (accion === 'escanear') {
       await log(`Resultado: ${total} elementos en el rango.`);
     } else {
       await log(`${accion === 'descargar' ? 'Descargados' : 'Enviados a la papelera'}: ${hechas}. Fallos: ${fallos}.`);
     }
     if (cuenta.yaDescargadas) await log(`Saltadas por estar ya descargadas: ${cuenta.yaDescargadas}`);
     if (cuenta.porTipo) await log(`Descartadas por tipo: ${cuenta.porTipo}`);
-    if (cuenta.sinFecha) await log(`Sin fecha reconocible (descartadas): ${cuenta.sinFecha}`);
+    if (cuenta.sinFecha && !aceptarTodo) await log(`Sin fecha reconocible (descartadas): ${cuenta.sinFecha}`);
     if (cuenta.frontera) await log(`En grupos frontera: ${cuenta.frontera}`);
     if (ctx.cabecerasRaras.size) await log(`Textos con letras no reconocidos como fecha: ${[...ctx.cabecerasRaras].slice(0, 6).join(' | ')}`);
+
+    // ¿Quedan pasos del filtro (varios años / meses / días)? Abrir el siguiente.
+    if (pasos && indicePaso + 1 < pasos.length) {
+      const siguiente = pasos[indicePaso + 1];
+      const miTab = await tabId();
+      await chrome.storage.session.set({
+        [CLAVE_PENDIENTE]: { accion, filtro, ajustes, pasos, indice: indicePaso + 1, tabId: miTab, creada: Date.now(), altoReferencia },
+      });
+      await log(`Siguiente paso (${indicePaso + 2}/${pasos.length}): abriendo filtro ${siguiente.etiqueta} · ${JSON.stringify(siguiente.params)}`);
+      await guardarEstado({ enMarcha: true, fase: faseTarea, texto: `abriendo filtro ${siguiente.etiqueta}...` });
+      location.assign(urlDeFiltro(siguiente.params));
+      await new Promise(() => {});
+    }
+
+    if (enFiltro && new URLSearchParams(location.search).has('timeYear')) {
+      await log('Sigues en la vista filtrada de Amazon; pulsa «Todo» o «Fotos» para volver a verlas todas.');
+    }
 
     await guardarEstado({
       total,
@@ -584,13 +705,14 @@
   async function iniciarTarea(accion, filtro, ajustes) {
     if (tareaActiva) return { ok: false, error: 'ya hay una tarea en marcha' };
     if (!filtro || !filtro.modoFecha) return { ok: false, error: 'filtro no válido' };
+    try { await chrome.storage.session.remove(CLAVE_PENDIENTE); } catch (_) {}
     const ctl = { cancelado: false };
     tareaActiva = ctl;
     ejecutarTarea(ctl, accion, filtro, ajustes || {});
     return { ok: true };
   }
 
-  async function ejecutarTarea(ctl, accion, filtro, ajustes) {
+  async function ejecutarTarea(ctl, accion, filtro, ajustes, opciones = {}) {
     const fase = accion === 'escanear' ? 'escaneando' : accion === 'descargar' ? 'descargando' : 'borrando';
     const miTab = await tabId();
     Object.assign(estado, {
@@ -605,7 +727,7 @@
     });
     await guardarEstado({});
     try {
-      await procesar(ctl, accion, filtro, ajustes);
+      await procesar(ctl, accion, filtro, ajustes, opciones);
     } catch (e) {
       if (e && e.cancelada) await log('Tarea detenida por el usuario.');
       else {
@@ -618,6 +740,40 @@
       await guardarEstado({ enMarcha: false, fase: '', texto: estado.texto || 'Tarea terminada' });
     }
   }
+
+  // Al cargar la página: si venimos de navegar al filtro de fechas de Amazon,
+  // reanudamos la tarea (solo en la pestaña dueña).
+  (async () => {
+    await listo;
+    const miTab = await tabId();
+    let pendiente = null;
+    try {
+      pendiente = (await chrome.storage.session.get(CLAVE_PENDIENTE))[CLAVE_PENDIENTE] || null;
+    } catch (_) {}
+    if (!pendiente) return;
+    if (pendiente.tabId != null && miTab != null && pendiente.tabId !== miTab) return;
+    const fresca = Date.now() - (pendiente.creada || 0) < 4 * 60 * 1000;
+    const enVistaPhotos = /^\/photos\//.test(location.pathname);
+    if (fresca && enVistaPhotos) {
+      await chrome.storage.session.remove(CLAVE_PENDIENTE).catch(() => {});
+      if (tareaActiva) return;
+      const ctl = { cancelado: false };
+      tareaActiva = ctl;
+      ejecutarTarea(ctl, pendiente.accion, pendiente.filtro, pendiente.ajustes || {}, {
+        enFiltro: true,
+        pasos: pendiente.pasos || [],
+        indice: pendiente.indice || 0,
+        altoReferencia: pendiente.altoReferencia || 0,
+      });
+    } else if (fresca) {
+      await chrome.storage.session.remove(CLAVE_PENDIENTE).catch(() => {});
+      await log('No se abrió la vista de filtro de Amazon; la tarea se cancela. Vuelve a lanzarla desde el popup.');
+      await guardarEstado({ enMarcha: false, fase: '', texto: 'Cancelada: no se abrió el filtro de Amazon' });
+    } else {
+      await chrome.storage.session.remove(CLAVE_PENDIENTE).catch(() => {});
+      await guardarEstado({ enMarcha: false, fase: '', texto: 'Tarea caducada (pasó demasiado tiempo)' });
+    }
+  })();
 
   chrome.runtime.onMessage.addListener((msg, _emisor, responder) => {
     if (!msg || typeof msg !== 'object') return;
@@ -633,9 +789,20 @@
       return;
     }
     if (msg.tipo === 'parar') {
-      if (tareaActiva) tareaActiva.cancelado = true;
-      responder({ ok: true });
-      return;
+      if (tareaActiva) {
+        tareaActiva.cancelado = true;
+        responder({ ok: true });
+        return;
+      }
+      // Puede que estemos justo navegando al filtro de fechas (tarea pendiente).
+      chrome.storage.session.get(CLAVE_PENDIENTE).then(async (datos) => {
+        if (datos && datos[CLAVE_PENDIENTE]) {
+          await chrome.storage.session.remove(CLAVE_PENDIENTE).catch(() => {});
+          await guardarEstado({ enMarcha: false, fase: '', texto: 'Detenida antes de reanudar' });
+        }
+        responder({ ok: true });
+      }).catch(() => responder({ ok: true }));
+      return true;
     }
     if (msg.tipo === 'diagnostico') {
       diagnostico().then((r) => responder(r)).catch((e) => responder({ ok: false, error: String(e) }));

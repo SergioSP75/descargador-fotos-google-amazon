@@ -94,6 +94,33 @@ test('claveDeAmazon usa atributos con id o la miniatura, y desempata el texto po
   assert.notEqual(texto1, texto2, 'el fallback por texto debe incluir el índice para no colisionar');
 });
 
+test('pasos del filtro de fechas de Amazon y URL resultante', () => {
+  const bloquePasos = extraer('  function pasosDeFiltro', '  function urlDeFiltro');
+  const bloqueUrl = extraer('  function urlDeFiltro', '  function esControl');
+  const { pasosDeFiltro } = new Function(bloquePasos + '\nreturn { pasosDeFiltro };')();
+  const { urlDeFiltro } = new Function('location', bloqueUrl + '\nreturn { urlDeFiltro };')({ origin: 'https://www.amazon.es' });
+
+  const unAnio = pasosDeFiltro({ modoFecha: 'anios', anioDesde: 2025, anioHasta: 2025 });
+  assert.equal(unAnio.length, 1);
+  assert.equal(unAnio[0].etiqueta, '2025');
+  assert.deepEqual(unAnio[0].params, { timeYear: 2025, lcf: 'time' });
+
+  const tresAnios = pasosDeFiltro({ modoFecha: 'anios', anioDesde: 2024, anioHasta: 2026 });
+  assert.deepEqual(tresAnios.map((p) => p.params.timeYear), [2024, 2025, 2026]);
+
+  const mesesCompletos = pasosDeFiltro({ modoFecha: 'fechas', fechaDesde: '2025-03-01', fechaHasta: '2025-04-30' });
+  assert.equal(mesesCompletos.length, 2);
+  assert.deepEqual(mesesCompletos[0].params, { timeYear: 2025, timeMonth: 3, lcf: 'time' });
+  assert.deepEqual(mesesCompletos[1].params, { timeYear: 2025, timeMonth: 4, lcf: 'time' });
+
+  const dias = pasosDeFiltro({ modoFecha: 'fechas', fechaDesde: '2025-03-10', fechaHasta: '2025-03-12' });
+  assert.equal(dias.length, 3);
+  assert.deepEqual(dias.map((p) => p.params.timeDay), [10, 11, 12]);
+  assert.equal(dias[0].etiqueta, '2025-03-10');
+
+  assert.equal(urlDeFiltro({ timeYear: 2025, lcf: 'time' }), 'https://www.amazon.es/photos/all?timeYear=2025&lcf=time');
+});
+
 test('patrones de botones descargar y eliminar', () => {
   assert.ok(RE_DESCARGAR.test('Descargar'));
   assert.ok(RE_DESCARGAR.test('Download'));

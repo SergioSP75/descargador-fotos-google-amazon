@@ -30,9 +30,13 @@ fechas**.
   solo año), reanudando la tarea tras la recarga. Antes de fiarse del filtro de la búsqueda,
   comprueba que los primeros elementos con fecha caen dentro del rango; si no, aplica el filtro
   normal recorriendo la cronología.
-- **Amazon Photos**: recorre la cronología desplazándose y detecta las miniaturas por sus
-  controles de selección (`.count-select`, checkboxes, `role="checkbox"`), leyendo las fechas de
-  los encabezados y de las etiquetas.
+- **Amazon Photos**: abre la vista filtrada por fecha de Amazon
+  (`/photos/all?timeYear=AAAA&lcf=time`; para rangos exactos añade `timeMonth`/`timeDay`, y va
+  año a año o mes/día a mes/día con reanudación tras la recarga). Antes de actuar comprueba que
+  Amazon ha mantenido los parámetros en la URL y que la lista cargada es bastante más pequeña
+  que sin filtro (si no, omite el paso y lo avisa en el registro). Después recorre la vista y
+  detecta las miniaturas por sus controles de selección (`.count-select`, checkboxes,
+  `role="checkbox"`). El filtro se puede desactivar en Ajustes.
 
 ## Instalación (desempaquetada)
 
