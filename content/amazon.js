@@ -257,7 +257,7 @@
         try { raiz.dispatchEvent(new MouseEvent(tipo, { bubbles: true })); } catch (_) {}
       }
     }
-    await dormir(120);
+    await dormir(60);
     // Solo el propio control (y su <label>, si es un checkbox): no subimos a
     // ancestros porque pulsar la baldosa abriría el visor.
     const intentos = [control];
@@ -265,8 +265,8 @@
     for (const el of intentos) {
       if (!el) continue;
       try { el.click(); } catch (_) {}
-      for (let i = 0; i < 6; i++) {
-        await dormir(120);
+      for (let i = 0; i < 9; i++) {
+        await dormir(60);
         if (!control.isConnected) return false;
         if (estadoMarcado(control)) return true;
       }
@@ -443,10 +443,20 @@
     let fallos = 0;
     let lote = [];
     let vueltasSinMovimiento = 0;
+    let enviandoLote = false;
+    let ultimoEstado = 0;
     const cuenta = { yaDescargadas: 0, porTipo: 0, sinFecha: 0, frontera: 0 };
+    const estadoSiToca = async (forzar = false) => {
+      if (forzar || Date.now() - ultimoEstado > 800) {
+        ultimoEstado = Date.now();
+        await guardarEstado({ total, hechas, fallos });
+      }
+    };
 
     const enviarLote = async () => {
       if (!lote.length) return;
+      enviandoLote = true;
+      try {
       comprobarCancelada(ctl);
       const cont = contadorBarra();
       if (cont !== null && cont !== lote.length) {
@@ -486,8 +496,12 @@
       const limpia = await limpiarSeleccion();
       if (!limpia) throw new Error('no se pudo limpiar la selección; paro para no mezclar lotes');
       await pausa(ctl, ajustes.pausaMs);
+      } finally {
+        enviandoLote = false;
+      }
     };
 
+    try {
     for (let vuelta = 0; vuelta < 8000 && !saltarPaso; vuelta++) {
       comprobarCancelada(ctl);
       ctx.aplazados.clear();
@@ -578,7 +592,8 @@
         }
         total++;
         lote.push(it);
-        await guardarEstado({ total, hechas, fallos });
+        if (total % 25 === 0) await log(`Marcados ${total} elementos…`);
+        await estadoSiToca();
         if (lote.length >= tam) await enviarLote();
       }
       await guardarEstado({ total, hechas, fallos });
@@ -608,6 +623,22 @@
         vueltasSinMovimiento++;
         if (vueltasSinMovimiento >= 3) { await log('La lista no se mueve; fin.'); break; }
       } else vueltasSinMovimiento = 0;
+    }
+    } catch (e) {
+      // Si el usuario pulsa Parar con elementos ya marcados, no se pierden:
+      // se descargan o se mandan a la papelera antes de terminar.
+      if (e && e.cancelada && !enviandoLote && accion !== 'escanear' && lote.length) {
+        await log(`Parada solicitada: ${accion === 'descargar' ? 'descargo' : 'mando a la papelera'} los ${lote.length} elementos ya marcados antes de terminar…`);
+        ctl.cancelado = false;
+        try {
+          await enviarLote();
+        } catch (e2) {
+          await log('No se pudo completar el lote pendiente: ' + (e2 && e2.message ? e2.message : String(e2)));
+        } finally {
+          ctl.cancelado = true;
+        }
+      }
+      throw e;
     }
 
     if (!saltarPaso && accion !== 'escanear' && lote.length) await enviarLote();
