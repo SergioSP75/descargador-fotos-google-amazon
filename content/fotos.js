@@ -171,15 +171,24 @@
   }
 
   async function volverACronologia() {
-    const enlaces = [...document.querySelectorAll('a[href="/"], a[href^="/?"], a[role="link"]')];
+    const enlaces = [...document.querySelectorAll('a[href="/"], a[href^="/?"], a[role="link"], [role="link"]')];
     const enlace = enlaces.find((a) => esVisible(a) && /^(fotos|photos|google photos|inicio|home|library)$/i.test((a.innerText || '').trim()));
-    if (!enlace) return false;
-    try { enlace.click(); } catch (_) { return false; }
-    for (let i = 0; i < 20; i++) {
-      await dormir(200);
-      if (!/^\/search(\/|$)/.test(location.pathname)) return true;
+    if (enlace) {
+      try { enlace.click(); } catch (_) {}
+      for (let i = 0; i < 20; i++) {
+        await dormir(200);
+        if (!/^\/search(\/|$)/.test(location.pathname)) return true;
+      }
     }
-    return false;
+    // Si no hay enlace "Fotos", volvemos atrás en el historial
+    if (/^\/search(\/|$)/.test(location.pathname)) {
+      try { history.back(); } catch (_) {}
+      for (let i = 0; i < 30; i++) {
+        await dormir(250);
+        if (!/^\/search(\/|$)/.test(location.pathname)) return true;
+      }
+    }
+    return !/^\/search(\/|$)/.test(location.pathname);
   }
 
   // ====================== botones y selección ======================
@@ -636,33 +645,52 @@
 
   // ============================ diagnóstico ============================
   async function diagnostico() {
+    const recortar = (s, n = 200) => String(s || '').replace(/\s+/g, ' ').slice(0, n);
     await log('--- Diagnóstico (Google Photos) ---');
+    await log(`URL: ${recortar(location.href, 160)}`);
     const sc = buscarScroller();
-    await log(`URL: ${location.pathname} · lista: ${sc ? sc.tagName.toLowerCase() + ` (${Math.round(sc.clientHeight)} px visibles / ${Math.round(sc.scrollHeight)} px cargados)` : 'NO encontrada'}`);
-    const casillas = [...document.querySelectorAll('[role="checkbox"][aria-checked]')];
-    const grupos = casillas.filter(esCasillaGrupo);
-    const items = casillas.filter((c) => !esCasillaGrupo(c));
-    await log(`Casillas: ${items.length} de fotos, ${grupos.length} de grupo`);
-    if (grupos[0]) await log(`Grupo aria-label: ${ariaLabelDe(grupos[0]).slice(0, 90)}`);
-    if (items[0]) {
-      const etq = [ariaLabelDe(items[0]), items[0].parentElement ? ariaLabelDe(items[0].parentElement) : ''].filter(Boolean).join(' / ');
-      await log(`Foto aria-label: ${etq.slice(0, 140) || '(vacío)'}`);
-      await log(`img en el tile: ${items[0].parentElement && items[0].parentElement.querySelector('img') ? 'sí' : 'no'}`);
-    }
+    await log(`Lista: ${sc ? sc.tagName.toLowerCase() + '.' + recortar(String(sc.className || ''), 40) + ` (${Math.round(sc.clientHeight)} px visibles / ${Math.round(sc.scrollHeight)} px cargados)` : 'NO encontrada'}`);
+    const casillas = [...document.querySelectorAll('[role="checkbox"]')];
+    const conAria = casillas.filter((c) => c.hasAttribute('aria-checked'));
+    await log(`role=checkbox: ${casillas.length} (con aria-checked: ${conAria.length}, marcadas: ${casillas.filter((c) => c.getAttribute('aria-checked') === 'true').length}, grupo: ${casillas.filter(esCasillaGrupo).length})`);
     const enlaces = document.querySelectorAll('a[href*="/photo/"]');
-    await log(`Enlaces /photo/: ${enlaces.length}${enlaces[0] ? ' · ejemplo ' + (enlaces[0].getAttribute('href') || '').slice(0, 70) : ''}`);
+    await log(`Enlaces /photo/: ${enlaces.length}${enlaces[0] ? ' · ejemplo ' + recortar(enlaces[0].getAttribute('href'), 80) : ''}`);
+    if (casillas[0]) await log(`Casilla 0 aria-label: ${recortar(ariaLabelDe(casillas[0]), 120) || '(vacío)'}`);
+
     const cabeceras = [...document.querySelectorAll('h1, h2, h3, h4, [role="heading"]')]
       .map((h) => (h.innerText || '').trim())
       .filter((t) => t && t.length < 60)
       .slice(0, 14);
     await log(`Cabeceras: ${cabeceras.join(' | ') || 'ninguna'}`);
+
+    // Miniaturas: imágenes grandes visibles y su HTML alrededor
+    const imagenes = [...document.querySelectorAll('img')].filter((i) => {
+      const r = i.getBoundingClientRect();
+      return r.width >= 40 && r.height >= 40;
+    });
+    await log(`Imágenes >=40px: ${imagenes.length}${imagenes[0] ? ' · alt="' + recortar(imagenes[0].getAttribute('alt'), 60) + '"' : ''}`);
+    if (imagenes[0]) {
+      let raiz = imagenes[0];
+      for (let i = 0; i < 4 && raiz.parentElement; i++) raiz = raiz.parentElement;
+      await log(`Muestra HTML alrededor de la 1ª imagen: ${recortar(raiz.outerHTML, 450)}`);
+    }
+    const enlacesVisibles = [...document.querySelectorAll('a[href]')]
+      .filter(esVisible)
+      .map((a) => recortar(a.getAttribute('href'), 50))
+      .filter((h) => h && !/^javascript:/i.test(h))
+      .slice(0, 12);
+    await log(`Enlaces visibles (href): ${enlacesVisibles.join(' | ') || 'ninguno'}`);
+
     const botones = [...document.querySelectorAll('button, [role="button"]')]
       .filter(esVisible)
-      .map((b) => ariaLabelDe(b))
+      .map((b) => recortar(ariaLabelDe(b), 50))
       .filter(Boolean)
-      .slice(0, 16);
+      .slice(0, 18);
     await log(`Botones visibles: ${botones.join(' | ') || 'ninguno'}`);
-    if (!items.length && !botones.length) await log('Sugerencia: espera a que cargue la rejilla; para ver la barra de selección, marca una foto a mano y vuelve a pulsar Diagnóstico.');
+
+    const textoVisible = recortar(document.body.innerText, 350);
+    await log(`Texto visible (inicio): ${textoVisible || '(vacío)'}`);
+    if (!casillas.length) await log('Sugerencia: marca una foto a mano y vuelve a pulsar Diagnóstico para ver la barra de selección.');
     await log('--- Fin diagnóstico ---');
     return { ok: true };
   }
