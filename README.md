@@ -96,7 +96,8 @@ Requiere Node 18+ (probado con Node 24):
 npm test
 ```
 
-(equivale a `node --test tests/test_fechas.js tests/test_amazon.js tests/test_extension.js`)
+(equivale a `node --test tests/test_fechas.js tests/test_amazon.js tests/test_extension.js`;
+si PowerShell bloquea `npm.ps1`, usa `npm.cmd test` o directamente ese comando con `node`)
 
 - `tests/test_fechas.js`: intérprete de fechas, búsqueda y decisión de qué entra en el rango.
 - `tests/test_amazon.js`: controles de selección, marcado y claves de Amazon Photos.
