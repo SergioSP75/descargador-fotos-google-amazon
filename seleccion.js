@@ -522,7 +522,9 @@ async function iniciar() {
     return;
   }
 
-  $('titulo').textContent = `Descargar de ${datos.sitio === 'amazon' ? 'Amazon Photos' : 'Google Photos'} — elige los archivos`;
+  $('titulo').textContent = datos.sitio === 'amazon'
+    ? 'Amazon Photos — elige los archivos (copiar o borrar)'
+    : 'Google Photos — elige los archivos';
   const nombres = asignarNombres(datos.nodos);
   items = datos.nodos.map((n, i) => ({ nodo: n, nombre: nombres[i], marcado: true, estado: 'En cola' }));
   const totalBytes = datos.nodos.reduce((a, n) => a + (Number(n.size) || 0), 0);
