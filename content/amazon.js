@@ -729,34 +729,48 @@
 
     await log('Sugerencia: marca una foto a mano (para ver la barra de selección) y pulsa Diagnóstico otra vez; luego pulsa el número/menú de una foto para ver sus opciones.');
 
-    // --- Sonda de datos: peticiones que ya ha hecho la propia página y prueba de la API ---
+    // --- Sonda de datos: reproducir la búsqueda real de la página y buscar su autenticación ---
+    let urlReal = '';
     try {
-      const vistos = new Set();
-      for (const e of performance.getEntriesByType('resource')) {
-        const url = String(e.name || '');
-        if (!/(drive|search|api|graphql|photos)/i.test(url)) continue;
-        if (url.includes('amazon-ad-system') || url.includes('fls-na')) continue;
-        const limpio = url.replace(/[?&](session|token)[^&]*/gi, '');
-        if (vistos.size < 15) vistos.add(recortar(limpio, 220));
-      }
-      await log(`Peticiones vistas por la página (${vistos.size}): ${[...vistos].join(' || ') || 'ninguna'}`);
+      const urls = performance.getEntriesByType('resource').map((e) => String(e.name || ''));
+      urlReal = urls.find((u) => /\/drive\/v1\/search\?/.test(u) && /asset=ALL/.test(u)) || '';
     } catch (e) {
       await log('No pude leer performance.getEntriesByType: ' + (e && e.message));
     }
+    await log(`URL real de búsqueda de la página: ${recortar(urlReal, 420) || 'no encontrada'}`);
 
-    const base = '/drive/v1/search?asset=ALL&ContentType=JSON&limit=10&offset=0&lowResThumbnail=true&searchContext=customer&resourceVersion=V2&sort=' + encodeURIComponent('["contentProperties.contentDate","DESC"]');
-    const ensayos = [
-      ['sin filtros', base],
-      ['filtro JSON', base + '&filters=' + encodeURIComponent(JSON.stringify({ timeYear: 2025 }))],
-      ['filtro DSL', base + '&filters=' + encodeURIComponent('timeYear:(2025)')],
-    ];
-    for (const [nombre, ruta] of ensayos) {
+    try {
+      const nombres = document.cookie.split(';').map((c) => c.trim().split('=')[0]).filter(Boolean);
+      await log(`Cookies visibles (${nombres.length}): ${nombres.slice(0, 30).join(', ') || 'ninguna'}`);
+    } catch (_) {}
+
+    const tokens = [];
+    for (const [nom, almac] of [['localStorage', () => localStorage], ['sessionStorage', () => sessionStorage]]) {
       try {
-        const r = await fetch(ruta, { credentials: 'include', headers: { Accept: 'application/json' } });
-        const texto = (await r.text()).replace(/\s+/g, ' ');
-        await log(`API ${nombre}: HTTP ${r.status} · ${texto.slice(0, 800)}`);
+        const a = almac();
+        const claves = Object.keys(a).slice(0, 60);
+        await log(`${nom} claves (${claves.length}): ${claves.slice(0, 30).join(', ') || 'ninguna'}`);
+        for (const k of claves.filter((c) => /token|auth|bearer|cdrs|session|jwt/i.test(c)).slice(0, 6)) {
+          const v = a.getItem(k) || '';
+          await log(`${nom}[${k}]: ${v.length} caracteres`);
+          if (v.length > 20 && v.length < 4000) tokens.push({ de: `${nom}[${k}]`, valor: v });
+        }
       } catch (e) {
-        await log(`API ${nombre}: error ${e && e.message}`);
+        await log(`${nom}: error ${e && e.message}`);
+      }
+    }
+
+    if (urlReal) {
+      const pruebas = [['tal cual', {}], ['con x-requested-with', { 'X-Requested-With': 'XMLHttpRequest' }]];
+      for (const t of tokens) pruebas.push([`Bearer de ${t.de}`, { Authorization: 'Bearer ' + t.valor.replace(/^"|"$/g, '') }]);
+      for (const [nombre, cabeceras] of pruebas) {
+        try {
+          const r = await fetch(urlReal, { credentials: 'include', headers: { Accept: 'application/json', ...cabeceras } });
+          const texto = (await r.text()).replace(/\s+/g, ' ');
+          await log(`Replay (${nombre}): HTTP ${r.status} · ${texto.slice(0, 600)}`);
+        } catch (e) {
+          await log(`Replay (${nombre}): error ${e && e.message}`);
+        }
       }
     }
 
