@@ -697,6 +697,38 @@
     await log(`Botones visibles: ${botones.join(' | ') || 'ninguno'}`);
 
     await log('Sugerencia: marca una foto a mano (para ver la barra de selección) y pulsa Diagnóstico otra vez; luego pulsa el número/menú de una foto para ver sus opciones.');
+
+    // --- Sonda de datos: peticiones que ya ha hecho la propia página y prueba de la API ---
+    try {
+      const vistos = new Set();
+      for (const e of performance.getEntriesByType('resource')) {
+        const url = String(e.name || '');
+        if (!/(drive|search|api|graphql|photos)/i.test(url)) continue;
+        if (url.includes('amazon-ad-system') || url.includes('fls-na')) continue;
+        const limpio = url.replace(/[?&](session|token)[^&]*/gi, '');
+        if (vistos.size < 15) vistos.add(recortar(limpio, 220));
+      }
+      await log(`Peticiones vistas por la página (${vistos.size}): ${[...vistos].join(' || ') || 'ninguna'}`);
+    } catch (e) {
+      await log('No pude leer performance.getEntriesByType: ' + (e && e.message));
+    }
+
+    const base = '/drive/v1/search?asset=ALL&ContentType=JSON&limit=10&offset=0&lowResThumbnail=true&searchContext=customer&resourceVersion=V2&sort=' + encodeURIComponent('["contentProperties.contentDate","DESC"]');
+    const ensayos = [
+      ['sin filtros', base],
+      ['filtro JSON', base + '&filters=' + encodeURIComponent(JSON.stringify({ timeYear: 2025 }))],
+      ['filtro DSL', base + '&filters=' + encodeURIComponent('timeYear:(2025)')],
+    ];
+    for (const [nombre, ruta] of ensayos) {
+      try {
+        const r = await fetch(ruta, { credentials: 'include', headers: { Accept: 'application/json' } });
+        const texto = (await r.text()).replace(/\s+/g, ' ');
+        await log(`API ${nombre}: HTTP ${r.status} · ${texto.slice(0, 800)}`);
+      } catch (e) {
+        await log(`API ${nombre}: error ${e && e.message}`);
+      }
+    }
+
     await log('--- Fin diagnóstico ---');
     return { ok: true };
   }
