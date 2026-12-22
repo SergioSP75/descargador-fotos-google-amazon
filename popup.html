@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <title>Descargador Google Photos</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <h1 id="tituloSitio">Photos</h1>
+    <span id="estadoConexion" class="pastilla">comprobando...</span>
+  </header>
+
+  <section id="sinConexion" class="aviso oculto">
+    <p>Abre una pestaña en Google Photos o en Amazon Photos.</p>
+    <div class="botones">
+      <button id="btnAbrir" class="secundario">Abrir Google Photos</button>
+      <button id="btnAbrirAmazon" class="secundario">Abrir Amazon Photos</button>
+    </div>
+  </section>
+
+  <section id="panel" class="oculto">
+    <fieldset class="filtro">
+      <legend>Qué fechas</legend>
+      <label class="opcion"><input type="radio" name="modoFecha" value="anios" checked> Por años</label>
+      <div id="filaAnios" class="fila">
+        <select id="anioDesde" aria-label="Año desde"></select>
+        <span>hasta</span>
+        <select id="anioHasta" aria-label="Año hasta"></select>
+      </div>
+      <label class="opcion"><input type="radio" name="modoFecha" value="fechas"> Rango exacto</label>
+      <div id="filaFechas" class="fila oculto">
+        <input type="date" id="fechaDesde" aria-label="Fecha desde">
+        <span>a</span>
+        <input type="date" id="fechaHasta" aria-label="Fecha hasta">
+      </div>
+    </fieldset>
+
+    <fieldset class="filtro">
+      <legend>Tipo</legend>
+      <label class="opcion"><input type="radio" name="tipoContenido" value="todo" checked> Todo</label>
+      <label class="opcion"><input type="radio" name="tipoContenido" value="fotos"> Solo fotos</label>
+      <label class="opcion"><input type="radio" name="tipoContenido" value="videos"> Solo vídeos</label>
+    </fieldset>
+
+    <details class="ajustes">
+      <summary>Ajustes</summary>
+      <label>Forma de descarga
+        <select id="modoDescarga">
+          <option value="lotes">Por lotes en ZIP (rápido)</option>
+          <option value="individual">Foto a foto, archivo original</option>
+        </select>
+      </label>
+      <label id="filaLote">Elementos por lote ZIP (máx. 500)
+        <input type="number" id="tamanoLote" min="20" max="500" step="10" value="400">
+      </label>
+      <label>Pausa entre acciones (ms)
+        <input type="number" id="pausaMs" min="100" max="10000" step="100" value="700">
+      </label>
+      <label class="opcion"><input type="checkbox" id="precisarFrontera" checked> Comprobar el día exacto en los meses frontera</label>
+      <label class="opcion" id="filaBusqueda"><input type="checkbox" id="usarBusqueda" checked> Usar la búsqueda de Google Photos para acotar (más rápido)</label>
+      <label class="opcion"><input type="checkbox" id="saltarHechas" checked> No repetir las ya descargadas</label>
+      <p class="tenue">Los archivos se guardan en la carpeta de Descargas de Chrome.</p>
+      <button id="btnDiagnostico" class="secundario pequeño">Diagnóstico de la página</button>
+      <button id="btnOlvidar" class="secundario pequeño">Olvidar registro de descargas</button>
+    </details>
+
+    <div class="botones">
+      <button id="btnEscanear" class="secundario">Escanear</button>
+      <button id="btnDescargar" class="primario">Descargar</button>
+      <button id="btnBorrar" class="peligro">Mover a papelera</button>
+      <button id="btnParar" class="secundario oculto">Parar</button>
+    </div>
+
+    <div class="progreso">
+      <div class="barra"><div id="barraRelleno"></div></div>
+      <div id="textoProgreso" class="tenue">Sin tarea en marcha</div>
+      <div id="cuentas" class="cuentas oculto">
+        <span>Encontradas: <b id="nEncontradas">0</b></span>
+        <span>Hechas: <b id="nHechas">0</b></span>
+        <span>Fallos: <b id="nFallos">0</b></span>
+      </div>
+    </div>
+
+    <pre id="registro" class="registro" aria-live="polite"></pre>
+  </section>
+
+  <script src="popup.js"></script>
+</body>
+</html>

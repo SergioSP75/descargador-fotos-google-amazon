@@ -1,0 +1,10 @@
+{
+  "name": "descargador-fotos-google-amazon",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Extensión de Chrome (MV3) para descargar y mandar a la papelera fotos de Google Photos y Amazon Photos por año o rango de fechas.",
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test tests/test_fechas.js tests/test_amazon.js tests/test_extension.js"
+  }
+}

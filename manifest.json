@@ -1,0 +1,56 @@
+{
+  "manifest_version": 3,
+  "name": "Descargador Google Photos y Amazon Photos",
+  "version": "0.2.0",
+  "description": "Descarga y manda a la papelera fotos y vídeos de Google Photos o Amazon Photos filtrando por año o rango de fechas.",
+  "permissions": ["downloads", "storage", "tabs"],
+  "host_permissions": [
+    "https://photos.google.com/*",
+    "https://www.amazon.com/photos/*",
+    "https://www.amazon.es/photos/*",
+    "https://www.amazon.co.uk/photos/*",
+    "https://www.amazon.de/photos/*",
+    "https://www.amazon.fr/photos/*",
+    "https://www.amazon.it/photos/*",
+    "https://www.amazon.ca/photos/*",
+    "https://www.amazon.com.mx/photos/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Descargador de fotos (Google / Amazon)",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://photos.google.com/*"],
+      "js": ["content/comun.js", "content/fotos.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://www.amazon.com/photos/*",
+        "https://www.amazon.es/photos/*",
+        "https://www.amazon.co.uk/photos/*",
+        "https://www.amazon.de/photos/*",
+        "https://www.amazon.fr/photos/*",
+        "https://www.amazon.it/photos/*",
+        "https://www.amazon.ca/photos/*",
+        "https://www.amazon.com.mx/photos/*"
+      ],
+      "js": ["content/comun.js", "content/amazon.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
